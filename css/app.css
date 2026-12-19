@@ -193,9 +193,11 @@ pre.wk { background: var(--bg); border: 1px solid var(--line); border-radius: 10
 .banner { background: color-mix(in srgb, var(--aero) 12%, var(--surface)); border: 1px solid color-mix(in srgb, var(--aero) 40%, var(--line)); border-radius: 12px; padding: 10px 14px; display: flex; justify-content: space-between; gap: 10px; align-items: center; flex-wrap: wrap; }
 
 /* Rapport PDF (clair) */
-#report { position: fixed; left: -10000px; top: 0; width: 760px; background: #fff; color: #111827; font-family: Arial, Helvetica, sans-serif; padding: 28px; font-size: 12px; line-height: 1.45; }
-#report h1 { font-size: 22px; font-family: Arial, sans-serif; font-stretch: 100%; } #report h2 { font-size: 14px; margin: 16px 0 6px; font-family: Arial, sans-serif; font-stretch: 100%; border-bottom: 2px solid #111827; padding-bottom: 3px; }
-#report table { font-size: 11.5px; } #report th { color: #6b7280; } #report th, #report td { border-bottom: 1px solid #e5e7eb; padding: 5px 6px; }
-#report .rt { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
-#report .rt div { border: 1px solid #d1d5db; border-radius: 6px; padding: 8px; } #report .rt b { display: block; font-size: 18px; } #report .rt span { color: #6b7280; font-size: 10px; text-transform: uppercase; }
-#report img { width: 100%; } #report .two { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; } #report .foot { color: #6b7280; font-size: 10px; margin-top: 14px; }
+#report.show { display: block; }
+#report { display: none; position: absolute; left: 0; top: 0; z-index: -1; }
+.rp { width: 760px; background: #fff; color: #111827; font-family: Arial, Helvetica, sans-serif; padding: 28px; font-size: 12px; line-height: 1.45; }
+.rp h1 { font-size: 22px; font-family: Arial, sans-serif; font-stretch: 100%; } .rp h2 { font-size: 14px; margin: 16px 0 6px; font-family: Arial, sans-serif; font-stretch: 100%; border-bottom: 2px solid #111827; padding-bottom: 3px; }
+.rp table { font-size: 11.5px; } .rp th { color: #6b7280; } .rp th, .rp td { border-bottom: 1px solid #e5e7eb; padding: 5px 6px; }
+.rp .rt { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+.rp .rt div { border: 1px solid #d1d5db; border-radius: 6px; padding: 8px; } .rp .rt b { display: block; font-size: 18px; } .rp .rt span { color: #6b7280; font-size: 10px; text-transform: uppercase; }
+.rp img { width: 100%; } .rp .two { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; } .rp .foot { color: #6b7280; font-size: 10px; margin-top: 14px; }

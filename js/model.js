@@ -235,14 +235,15 @@
 
   // Zones d'entraînement ancrées sur les seuils
   function zonesFrom(lt1, lt2, pma, peak) {
+    const split = peak ? Math.max(pma * 1.6, peak * 0.6) : pma * 1.8;
     const z = [
       { n: 1, name: 'Récupération', lo: 0, hi: 0.80 * lt1, desc: 'Très facile, conversation fluide' },
       { n: 2, name: 'Endurance fondamentale', lo: 0.80 * lt1, hi: lt1, desc: 'Sous SL1, oxydation des graisses maximale' },
       { n: 3, name: 'Tempo', lo: lt1, hi: lt1 + 0.6 * (lt2 - lt1), desc: 'Entre SL1 et SL2, lactate stable mais élevé' },
       { n: 4, name: 'Seuil', lo: lt1 + 0.6 * (lt2 - lt1), hi: 1.03 * lt2, desc: 'Autour de SL2 (MLSS), 8 à 30 min par bloc' },
-      { n: 5, name: 'PMA', lo: 1.03 * lt2, hi: pma * 1.05, desc: 'Intervalles 2 à 6 min, VO2max' },
-      { n: 6, name: 'Capacité anaérobie', lo: pma * 1.05, hi: peak ? Math.max(pma * 1.6, peak * 0.6) : pma * 1.8, desc: 'Efforts 30 s à 2 min' },
-      { n: 7, name: 'Sprint', lo: peak ? Math.max(pma * 1.6, peak * 0.6) : pma * 1.8, hi: peak || null, desc: 'Neuromusculaire, moins de 20 s' }
+      { n: 5, name: 'PMA · VO2max', lo: 1.03 * lt2, hi: pma * 1.2, desc: 'Continu 3 à 6 min jusqu\'à la PMA ; intermittent court (30/30, 40/20) jusqu\'à 120 % de PMA' },
+      { n: 6, name: 'Anaérobie lactique', lo: pma * 1.2, hi: split, desc: 'Efforts de 30 s à 1 min 30, récupération longue' },
+      { n: 7, name: 'Sprint', lo: split, hi: peak || null, desc: 'Sprints maximaux de 8 à 30 s, récupération complète' }
     ];
     return z;
   }
