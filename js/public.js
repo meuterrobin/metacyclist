@@ -53,7 +53,7 @@
           <div class="eyebrow">Test de terrain · capteur de puissance</div>
           <h1>Ton profil métabolique, sans labo.</h1>
           <p class="lead">Deux séances sur ta route habituelle, tes fichiers de puissance, et tu sais ce qui limite ta performance : VLamax, VO2max, seuils, FatMax, zones.</p>
-          ${inv ? '<div class="note ok">Tu as été invité par ton coach : ton accès est inclus. Il te reste à créer ton compte.</div>' : ''}
+          ${inv ? '<div class="note ok">Tu arrives avec le lien de ton coach : crée ton compte, ton accès coaché s\'active tout seul.</div>' : ''}
           <div class="row"><a class="btn primary big" href="#inscription">${inv ? 'Créer mon compte coaché' : 'Créer mon compte'}</a><a class="btn big" href="#exemple">Voir un exemple complet</a></div>
           <p class="tiny">Pas de prise de sang, pas de masque. Un capteur de puissance et un compteur suffisent.</p>
         </div>
@@ -122,7 +122,7 @@
     else if (mode === 'forgot') box = `<h2>Mot de passe oublié</h2><p class="muted small">Indique ton e-mail : tu recevras un lien pour choisir un nouveau mot de passe.</p><form id="fForgot" class="stack"><div class="field"><label for="fe">E-mail</label><input id="fe" type="email" autocomplete="email" value="${pre}" required></div><button class="btn primary">Envoyer le lien</button><a class="btn ghost" href="#connexion">Retour</a></form>`;
     else box = `<div class="seg"><a href="#connexion" class="${mode === 'in' ? 'on' : ''}">Connexion</a><a href="#inscription" class="${mode === 'up' ? 'on' : ''}">Créer mon compte</a></div>
       ${le ? `<div class="note warn">${esc(linkErrorText(le))}</div>` : ''}
-      ${mode === 'up' && inv ? '<div class="note ok">Invitation de ton coach prise en compte : ton accès est inclus.</div>' : ''}
+      ${mode === 'up' && inv ? '<div class="note ok">Lien de ton coach détecté : ton accès coaché s\'active à la création du compte.</div>' : ''}
       <form id="fAuth" class="stack">
         ${mode === 'up' ? `<div class="form two"><div class="field"><label for="afn">Prénom</label><input id="afn" autocomplete="given-name" required></div><div class="field"><label for="aln">Nom</label><input id="aln" autocomplete="family-name" required></div></div>` : ''}
         <div class="field"><label for="aem">E-mail</label><input id="aem" type="email" autocomplete="email" value="${pre}" required></div>

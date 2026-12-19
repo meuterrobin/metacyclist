@@ -151,7 +151,7 @@
     S.me = data; ls.set('mc-known', '1'); ls.del('mc-pending');
     // lien d'invitation ouvert par quelqu'un qui a déjà un compte : il passe coaché
     const inv = ls.get('mc-invite');
-    if (inv) { ls.del('mc-invite'); if (!isCoach() && S.me.plan !== 'coached') { const r = await S.sb.rpc('redeem_invite', { p_code: inv }); if (r.data === true) { await refreshMe(); toast('Accès coaché activé'); } } }
+    if (inv) { ls.del('mc-invite'); if (!isCoach() && S.me.plan !== 'coached') { const r = await S.sb.rpc('redeem_invite', { p_code: inv }); if (r.data === true) { await refreshMe(); toast('Accès coaché activé'); } else setTimeout(() => toast("Ton lien d'invitation n'est plus valable : demande le nouveau à ton coach"), 600); } }
     if (!isCoach() && (!S.me.consent_at || !S.me.health_consent_at || S.me.consent_version !== window.LEGAL.version)) { window.MC.renderConsent(); return; }
     if (!isCoach()) { S.subject = S.me; await loadSubjectData(); } else S.subject = null;
     shell();
@@ -400,7 +400,7 @@
           ${r.sprintRes ? `<dl class="kv"><dt>Meilleur sprint</dt><dd>${fmt(r.sprint.pMean)} W sur 20 s · ${fmt(r.sprint.pMean / bw, 1)} W/kg · pic ${fmt(r.sprint.peak)} W</dd><dt>Énergie du sprint</dt><dd>aérobie ${fmt(r.sprintRes.shares.aero * 100)} % · phosphocréatine ${fmt(r.sprintRes.shares.pcr * 100)} % · glycolyse ${fmt(r.sprintRes.shares.lactic * 100)} %</dd></dl>` : ''}</div>
         <div class="card"><header><h3>Fiabilité du test</h3>${r.agreement ? `<span class="pill ${ag}">concordance ${AGR[r.agreement]}</span>` : '<span class="pill">sans double vérification</span>'}</header>
           <p class="small">${r.ratioCpMlss != null ? `Deux lectures indépendantes de ton seuil : ta puissance critique, mesurée sur tes efforts (<strong class="num">${fmt(r.cp.cp)} W</strong>), et le modèle métabolique nourri par ton sprint (<strong class="num">${fmt(r.pmlssSprint)} W</strong>). Écart : ${fmt((r.ratioCpMlss - 1) * 100, 1)} %. On attend une puissance critique de 0 à 10 % au-dessus du seuil.` : `Sans sprint exploitable, ton seuil est calé sur ta puissance critique mesurée (<strong class="num">${fmt(r.cp.cp)} W</strong>). Refais les sprints au prochain test pour retrouver la double vérification.`}</p>
-          <dl class="kv">${r.vlamaxSprint != null ? `<dt>VLamax d'après ton sprint</dt><dd>${fmt(r.vlamaxSprint, 2)}</dd>` : ''}<dt>VLamax d'après tes efforts longs</dt><dd>${fmt(r.vlamaxProfile, 2)}</dd><dt>Seuils ventilatoires (estimés)</dt><dd>SV1 ${fmt(r.sv1)} W · SV2 ${fmt(r.sv2)} W</dd><dt>FTP pour Intervals.icu</dt><dd>${fmt(r.pmlss)} W</dd><dt>1 min · 20 min · 60 min</dt><dd>${fmt(r.p1min)} · ${fmt(r.p20min)} · ${fmt(r.p60min)} W</dd></dl>
+          <dl class="kv">${r.vlamaxSprint != null ? `<dt>VLamax d'après ton sprint</dt><dd>${fmt(r.vlamaxSprint, 2)}</dd>` : ''}<dt>VLamax d'après tes efforts longs</dt><dd>${fmt(r.vlamaxProfile, 2)}</dd><dt>Seuils ventilatoires (estimés)</dt><dd>SV1 ${fmt(r.sv1)} W · SV2 ${fmt(r.sv2)} W</dd><dt>FTP à régler dans tes applications</dt><dd>${fmt(r.pmlss)} W</dd><dt>1 min · 20 min · 60 min</dt><dd>${fmt(r.p1min)} · ${fmt(r.p20min)} · ${fmt(r.p60min)} W</dd></dl>
           ${r.notes.length ? `<ul class="notes">${r.notes.map(n => `<li>${esc(n)}</li>`).join('')}</ul>` : ''}
           <p class="tiny">Ces valeurs sont estimées depuis ta puissance. Même avec des mesures de laboratoire, ce modèle garde environ 20 W d'incertitude sur le seuil : lis surtout l'évolution d'un test à l'autre.</p></div>
       </div>
