@@ -1,4 +1,5 @@
-/* MetaCyclist : connexion, profil, protocole, test, résultats, MetaLab. L'interface coach est dans coach.js. */
+/* MetaCyclist : profil, protocole, test, résultats, MetaLab. La partie visiteur (accueil, connexion, exemple) est dans public.js,
+   l'interface coach dans coach.js. */
 (function () {
   'use strict';
   const M = window.Model, Fit = window.Fit, X = window.EXPLAIN;
@@ -9,7 +10,8 @@
   const FAT = { none: 'Pas de mesure', dexa: 'DEXA', 'bia-pro': 'Impédancemétrie professionnelle', 'skinfold-pro': 'Plis cutanés (professionnel)', 'skinfold-self': 'Plis cutanés (soi-même)', 'bia-home': 'Balance impédancemètre' };
   const ZC = ['#64748b', '#38bdf8', '#c4e45a', '#fbbf24', '#ff7a2f', '#ff4d7d', '#c084fc'];
 
-  const S = { sb: null, session: null, me: null, subject: null, tests: [], races: [], files: [], src: {}, charts: {}, views: {}, lab: null, recovery: false };
+  const S = { sb: null, session: null, me: null, subject: null, tests: [], races: [], files: [], src: {}, charts: {}, views: {}, lab: null, recovery: false, demo: false, linkError: null, welcome: false, prefill: null };
+  const CFG = window.MC_CONFIG, DEMO_ROUTES = ['resultats', 'lab', 'protocole'];
 
   // ---------- utilitaires ----------
   const fmt = (x, d = 0) => (x == null || !isFinite(x)) ? '–' : Number(x).toLocaleString('fr-FR', { minimumFractionDigits: d, maximumFractionDigits: d });
@@ -24,10 +26,11 @@
   async function copy(text, msg) { try { await navigator.clipboard.writeText(text); toast(msg || 'Copié'); } catch (e) { toast('Copie impossible : sélectionne le texte à la main'); } }
   const fullName = p => `${p.first_name || ''} ${p.last_name || ''}`.trim() || p.email;
   const isCoach = () => S.me && S.me.role === 'coach';
+  const AGR = { bon: 'bonne', moyen: 'moyenne', faible: 'faible' };
   const redirectUrl = () => location.origin + location.pathname;
   function err(e) { console.error(e); toast(translate(e && e.message ? e.message : String(e))); }
   function translate(m) {
-    const map = [['Invalid login credentials', 'E-mail ou mot de passe incorrect'], ['Email not confirmed', 'Confirme d\'abord ton adresse avec le lien reçu par e-mail'], ['User already registered', 'Un compte existe déjà avec cet e-mail'], ['Password should be at least', 'Mot de passe trop court (6 caractères minimum)'], ['rate limit', 'Trop de demandes : réessaie dans quelques minutes'], ['Failed to fetch', 'Connexion au serveur impossible : vérifie ta connexion']];
+    const map = [['Invalid login credentials', 'E-mail ou mot de passe incorrect'], ['Email not confirmed', 'Ton adresse e-mail n\'est pas encore confirmée'], ['User already registered', 'Un compte existe déjà avec cet e-mail'], ['Password should be at least', 'Mot de passe trop court (8 caractères minimum)'], ['security purposes', 'Patiente une minute avant de redemander un e-mail'], ['email rate limit', 'Trop d\'e-mails envoyés pour l\'instant : réessaie dans une heure'], ['rate limit', 'Trop de demandes : réessaie dans quelques minutes'], ['Aucun crédit', 'Débloque ton test avant de calculer ton profil'], ['row-level security', 'Action non autorisée pour ce compte'], ['Failed to fetch', 'Connexion au serveur impossible : vérifie ta connexion']];
     for (const [k, v] of map) if (m.toLowerCase().includes(k.toLowerCase())) return v; return m;
   }
   const IC = {
@@ -44,7 +47,7 @@
     for (const [k, d] of [['p3', 180], ['p6', 360], ['p12', 720]]) if (e[k] && e[k].p > 0) efforts.push({ t: d, p: e[k].p });
     return M.analyze({ bw: +t.weight_kg, fatPct: t.fat_pct == null ? null : +t.fat_pct, sprints, efforts });
   }
-  const summary = r => ({ vlamax: r.vlamaxEstimated ? +r.vlamax.toFixed(3) : null, vo2max: +r.vo2max.toFixed(1), pma: Math.round(r.pma), sl1: Math.round(r.lt1), sl2: Math.round(r.pmlss), cp: Math.round(r.cp.cp), wprime: Math.round(r.cp.wprime), fatmax: r.fatmax ? r.fatmax.P : null, agreement: r.agreement });
+  const summary = r => ({ vlamax: +r.vlamax.toFixed(3), vlaSrc: r.vlamaxSource, vo2max: +r.vo2max.toFixed(1), pma: Math.round(r.pma), sl1: Math.round(r.lt1), sl2: Math.round(r.pmlss), cp: Math.round(r.cp.cp), wprime: Math.round(r.cp.wprime), fatmax: r.fatmax ? r.fatmax.P : null, agreement: r.agreement });
   async function loadSubjectData() {
     const id = S.subject.id;
     const [t, r] = await Promise.all([
@@ -59,47 +62,36 @@
   const disc = () => M.DISCIPLINES.find(d => d.id === (S.subject && S.subject.discipline)) || M.DISCIPLINES[2];
   const nextRace = () => S.races.find(r => r.race_date >= today()) || null;
 
-  // ---------- connexion ----------
-  function renderAuth(mode) {
-    mode = mode || 'in';
-    app.innerHTML = `<div class="auth">
-      <section class="pitch"><div class="logo"><i></i><span>Meta<b>Cyclist</b></span></div>
-        <h1>Ton moteur, mesuré sur la route.</h1>
-        <p class="lead">Deux tests de terrain, tes fichiers de puissance, et tu sais où tu en es : VLamax, VO2max, seuils, FatMax, zones.</p>
-        <ul><li>Un protocole clair, à refaire toutes les 6 à 8 semaines</li><li>Chaque valeur expliquée : ce qu'elle veut dire, ce qui la fait bouger</li><li>Un simulateur pour voir ce que changerait chaque progrès</li></ul></section>
-      <section class="box">
-        ${S.recovery ? `<h2>Nouveau mot de passe</h2><form id="fNew" class="field" style="gap:12px"><div class="field"><label for="npw">Choisis un nouveau mot de passe</label><input id="npw" type="password" autocomplete="new-password" minlength="8" required></div><button class="btn primary">Enregistrer</button></form>` :
-        mode === 'forgot' ? `<h2>Mot de passe oublié</h2><p class="muted small">Indique ton e-mail : tu recevras un lien pour choisir un nouveau mot de passe.</p><form id="fForgot" style="display:flex;flex-direction:column;gap:12px"><div class="field"><label for="fe">E-mail</label><input id="fe" type="email" autocomplete="email" required></div><button class="btn primary">Envoyer le lien</button><button type="button" class="btn ghost" data-mode="in">Retour</button></form>` :
-        `<div class="seg"><button data-mode="in" class="${mode === 'in' ? 'on' : ''}">Connexion</button><button data-mode="up" class="${mode === 'up' ? 'on' : ''}">Créer mon compte</button></div>
-        <form id="fAuth" style="display:flex;flex-direction:column;gap:12px">
-          ${mode === 'up' ? `<div class="form" style="grid-template-columns:1fr 1fr"><div class="field"><label for="afn">Prénom</label><input id="afn" autocomplete="given-name" required></div><div class="field"><label for="aln">Nom</label><input id="aln" autocomplete="family-name" required></div></div>` : ''}
-          <div class="field"><label for="aem">E-mail</label><input id="aem" type="email" autocomplete="email" required></div>
-          <div class="field"><label for="apw">Mot de passe</label><input id="apw" type="password" autocomplete="${mode === 'up' ? 'new-password' : 'current-password'}" minlength="8" required>${mode === 'up' ? '<span class="unit">8 caractères minimum</span>' : ''}</div>
-          <button class="btn primary">${mode === 'up' ? 'Créer mon compte' : 'Me connecter'}</button>
-          ${mode === 'in' ? '<button type="button" class="btn ghost sm" data-mode="forgot">Mot de passe oublié ?</button>' : ''}
-        </form><p class="small muted" id="authMsg"></p>`}
-      </section></div>`;
-    app.querySelectorAll('[data-mode]').forEach(b => b.addEventListener('click', () => renderAuth(b.dataset.mode)));
-    const fa = $('fAuth');
-    if (fa) fa.addEventListener('submit', async ev => {
-      ev.preventDefault(); const btn = fa.querySelector('button.primary'); btn.disabled = true;
-      try {
-        const email = $('aem').value.trim(), password = $('apw').value;
-        if (mode === 'up') {
-          const { data, error } = await S.sb.auth.signUp({ email, password, options: { data: { first_name: $('afn').value.trim(), last_name: $('aln').value.trim() }, emailRedirectTo: redirectUrl() } });
-          if (error) throw error;
-          if (!data.session) { $('authMsg').textContent = 'Compte créé. Ouvre le lien de confirmation reçu par e-mail, puis connecte-toi.'; fa.reset(); }
-        } else { const { error } = await S.sb.auth.signInWithPassword({ email, password }); if (error) throw error; }
-      } catch (e) { err(e); } finally { btn.disabled = false; }
-    });
-    const ff = $('fForgot');
-    if (ff) ff.addEventListener('submit', async ev => { ev.preventDefault(); try { const { error } = await S.sb.auth.resetPasswordForEmail($('fe').value.trim(), { redirectTo: redirectUrl() }); if (error) throw error; toast('Lien envoyé si un compte existe avec cet e-mail'); renderAuth('in'); } catch (e) { err(e); } });
-    const fn = $('fNew');
-    if (fn) fn.addEventListener('submit', async ev => { ev.preventDefault(); try { const { error } = await S.sb.auth.updateUser({ password: $('npw').value }); if (error) throw error; S.recovery = false; toast('Mot de passe enregistré'); await enter(); } catch (e) { err(e); } });
+  // ---------- accès : coaché (inclus) ou public (un crédit par test) ----------
+  const unlocked = m => !!(m && m.unlocked_until && new Date(m.unlocked_until) > new Date());
+  const canTest = () => !!S.me && !S.demo && (isCoach() || S.me.plan === 'coached' || S.me.credits > 0 || unlocked(S.me));
+  async function refreshMe() {
+    const { data } = await S.sb.from('profiles').select('*').eq('id', S.me.id).maybeSingle();
+    if (data) { const same = S.subject && S.subject.id === data.id; S.me = data; if (same) S.subject = data; }
+    return data;
   }
+  function payUrl() { try { const u = new URL(CFG.payLink); u.searchParams.set('client_reference_id', S.me.id); u.searchParams.set('locked_prefilled_email', S.me.email); return u.toString(); } catch (e) { return CFG.payLink; } }
+  function accessCard() {
+    if (!S.me || S.demo || isCoach() || S.me.plan === 'coached') return '';
+    const m = S.me;
+    if (m.credits > 0 || unlocked(m)) return `<div class="note ok">Ton test est débloqué${unlocked(m) ? ` jusqu'au ${fmtDate(m.unlocked_until)} : tu peux déposer et corriger tes fichiers d'ici là` : ' : dépose tes fichiers quand tu veux'}.</div>`;
+    const pay = CFG.payLink;
+    return `<div class="card paywall"><header><h3>Débloque ton test</h3>${pay ? `<span class="price">${fmt(CFG.price)} €</span>` : '<span class="pill warn">bientôt</span>'}</header>
+      <p class="small">${pay ? 'Un paiement unique débloque un test complet : rapport, zones, MetaLab, explications et PDF. Tu as ensuite 14 jours pour déposer et corriger tes fichiers.' : "L'accès pour les cyclistes qui ne sont pas coachés par Robin ouvre bientôt. En attendant, tu peux lire le protocole et préparer ton test."}</p>
+      ${pay ? `<div class="row"><a class="btn primary" href="${esc(payUrl())}" target="_blank" rel="noopener">Payer ${fmt(CFG.price)} € et débloquer</a><button class="btn" id="payChk">J'ai payé, vérifier</button></div><p class="tiny">Le paiement s'ouvre dans un nouvel onglet, chez Stripe. Reviens ensuite ici.</p>` : ''}
+      <form class="row" id="fInv" style="align-items:flex-end"><div class="field" style="flex:1;min-width:190px"><label for="invCode">Coaché par Robin ? Entre ton code d'invitation</label><input id="invCode" autocomplete="off" spellcheck="false"></div><button class="btn">Valider</button></form></div>`;
+  }
+  function bindAccess() {
+    const chk = $('payChk');
+    if (chk) chk.addEventListener('click', async () => { chk.disabled = true; await refreshMe(); chk.disabled = false; if (canTest()) { toast('Paiement reçu : ton test est débloqué'); route(); } else toast("Paiement pas encore enregistré. L'activation peut prendre un peu de temps."); });
+    const fi = $('fInv');
+    if (fi) fi.addEventListener('submit', async ev => { ev.preventDefault(); const code = $('invCode').value.trim(); if (!code) return; const { data, error } = await S.sb.rpc('redeem_invite', { p_code: code }); if (error) return err(error); if (data !== true) return toast('Code inconnu : vérifie-le avec ton coach'); await refreshMe(); toast('Accès coaché activé'); route(); });
+  }
+  function loadScript(src) { return new Promise((res, rej) => { const el = document.createElement('script'); el.src = src; el.onload = res; el.onerror = () => rej(new Error('Chargement impossible, vérifie ta connexion')); document.head.appendChild(el); }); }
 
   // ---------- coquille ----------
   function navItems() {
+    if (S.demo) return [['resultats', 'Exemple', 'chart'], ['lab', 'MetaLab', 'lab'], ['protocole', 'Protocole', 'road']];
     if (isCoach()) {
       const a = [['athletes', 'Athlètes', 'team']];
       if (S.subject && S.subject.id !== S.me.id) a.push(['resultats', 'Résultats', 'chart'], ['lab', 'MetaLab', 'lab'], ['plan', 'Plan', 'plan'], ['seances', 'Séances', 'bolt'], ['profil', 'Fiche', 'user']);
@@ -108,9 +100,12 @@
     return [['accueil', 'Accueil', 'home'], ['protocole', 'Protocole', 'road'], ['test', 'Test', 'up'], ['resultats', 'Résultats', 'chart'], ['lab', 'MetaLab', 'lab'], ['profil', 'Profil', 'user']];
   }
   function shell() {
+    const foot = S.demo ? `<span class="pill warn">Exemple · données fictives</span><a class="btn primary" href="#inscription">Créer mon compte</a><a class="btn sm ghost" href="#decouvrir">Quitter l'exemple</a>`
+      : `<span class="small muted">${esc(fullName(S.me))}</span><span class="pill ${isCoach() ? 'gly' : 'aero'}">${isCoach() ? 'Coach' : S.me.plan === 'coached' ? 'Athlète coaché' : 'Athlète'}</span><button class="btn sm ghost" id="out">Se déconnecter</button><button class="link tiny" data-legal="confidentialite">Confidentialité</button>`;
     app.innerHTML = `<div class="shell"><aside class="side"><div class="logo"><i></i><span>Meta<b>Cyclist</b></span></div><nav class="nav" id="nav"></nav>
-      <div class="foot"><span class="small muted">${esc(fullName(S.me))}</span><span class="pill ${isCoach() ? 'gly' : 'aero'}">${isCoach() ? 'Coach' : 'Athlète'}</span><button class="btn sm ghost" id="out">Se déconnecter</button></div></aside>
-      <main><div class="topbar"><div class="logo"><i></i><span>Meta<b>Cyclist</b></span></div><button class="btn sm ghost" id="out2">Déconnexion</button></div><div id="ctx"></div><div class="page" id="view"></div></main></div>`;
+      <div class="foot">${foot}</div></aside>
+      <main><div class="topbar"><div class="logo"><i></i><span>Meta<b>Cyclist</b></span></div>${S.demo ? '<a class="btn sm primary" href="#inscription">Créer mon compte</a>' : '<button class="btn sm ghost" id="out2">Déconnexion</button>'}</div><div id="ctx"></div><div class="page" id="view"></div></main></div>`;
+    if (S.demo) return;
     const out = () => S.sb.auth.signOut();
     $('out').addEventListener('click', out); $('out2').addEventListener('click', out);
   }
@@ -118,10 +113,10 @@
     const items = navItems();
     $('nav').innerHTML = items.map(([id, label, ic]) => `<a href="#${id}" class="${id === cur ? 'active' : ''}">${icon(ic)}<span>${label}</span></a>`).join('');
     const c = $('ctx');
-    c.innerHTML = isCoach() && S.subject && S.subject.id !== S.me.id ? `<div class="banner" style="max-width:1080px;margin:0 auto 16px"><span>Athlète : <strong>${esc(fullName(S.subject))}</strong> <span class="tiny">${esc(S.subject.email)}</span></span><a class="btn sm" href="#athletes">Changer d'athlète</a></div>` : '';
+    c.innerHTML = S.demo ? `<div class="banner" style="max-width:1080px;margin:0 auto 16px"><span><strong>Exemple.</strong> Athlète fictif, mêmes calculs que pour un vrai test. Tout est cliquable.</span><a class="btn sm primary" href="#inscription">Faire mon test</a></div>` : isCoach() && S.subject && S.subject.id !== S.me.id ? `<div class="banner" style="max-width:1080px;margin:0 auto 16px"><span>Athlète : <strong>${esc(fullName(S.subject))}</strong> <span class="tiny">${esc(S.subject.email)}</span></span><a class="btn sm" href="#athletes">Changer d'athlète</a></div>` : '';
   }
   async function route() {
-    if (!S.me) return;
+    if (!S.me || !$('view')) return;
     let v = (location.hash || '').slice(1);
     const ids = navItems().map(x => x[0]);
     if (!ids.includes(v)) v = ids[0];
@@ -130,17 +125,34 @@
     try { await S.views[v](view); } catch (e) { view.innerHTML = `<div class="note bad">Erreur : ${esc(e.message || e)}</div>`; console.error(e); }
     window.scrollTo(0, 0);
   }
-  window.addEventListener('hashchange', () => { if (!location.hash.includes('=')) route(); });
+  // Un seul aiguillage : athlète ou coach connecté, exemple, ou visiteur.
+  function dispatch() {
+    const v = (location.hash || '').slice(1);
+    if (v.includes('=')) return;                       // retour d'un lien e-mail : la bibliothèque s'en occupe
+    if (S.session && !S.demo) { if (S.me) route(); return; }
+    if (S.demo && DEMO_ROUTES.includes(v)) return route();
+    if (v === 'exemple') return window.MC.startDemo();
+    window.MC.stopDemo(); window.MC.publicRoute(v);
+  }
+  window.addEventListener('hashchange', dispatch);
 
   async function enter() {
-    const uid = S.session.user.id;
+    window.MC.stopDemo();
+    const uid = S.session.user.id, ls = window.MC.ls;
     let { data, error } = await S.sb.from('profiles').select('*').eq('id', uid).maybeSingle();
     if (error) { err(error); return; }
     if (!data) { app.innerHTML = '<div class="empty" style="padding-top:30vh"><p>Profil introuvable. Contacte ton coach.</p><button class="btn" id="o3">Se déconnecter</button></div>'; $('o3').addEventListener('click', () => S.sb.auth.signOut()); return; }
-    S.me = data;
+    S.me = data; ls.set('mc-known', '1'); ls.del('mc-pending');
+    // lien d'invitation ouvert par quelqu'un qui a déjà un compte : il passe coaché
+    const inv = ls.get('mc-invite');
+    if (inv) { ls.del('mc-invite'); if (!isCoach() && S.me.plan !== 'coached') { const r = await S.sb.rpc('redeem_invite', { p_code: inv }); if (r.data === true) { await refreshMe(); toast('Accès coaché activé'); } } }
+    if (!isCoach() && (!S.me.consent_at || !S.me.health_consent_at || S.me.consent_version !== window.LEGAL.version)) { window.MC.renderConsent(); return; }
     if (!isCoach()) { S.subject = S.me; await loadSubjectData(); } else S.subject = null;
     shell();
-    if (!isCoach() && (!S.me.weight_kg || !S.me.first_name) && !location.hash) location.hash = '#profil';
+    const h = (location.hash || '').slice(1);
+    if (['connexion', 'inscription', 'confirmation', 'oubli', 'decouvrir', 'exemple'].includes(h)) history.replaceState(null, '', location.pathname);
+    if (!isCoach() && (!S.me.weight_kg || !S.me.first_name) && !location.hash) history.replaceState(null, '', '#profil');
+    if (S.welcome) { S.welcome = false; toast('Adresse confirmée. Bienvenue !'); }
     route();
   }
 
@@ -164,22 +176,34 @@
       if (key === 'vlamax') { val = r.vlamaxEstimated ? fmt(r.vlamax, 2) : '–'; if (r.vlamaxEstimated) read = r.vlamax > d.hi ? `Tu es au-dessus de la fourchette de ta discipline (${fmt(d.lo, 2)} à ${fmt(d.hi, 2)}). La baisser de 0,1 vaudrait environ ${fmt(r.sensVla)} W de plus à SL2.` : r.vlamax < d.lo ? `Tu es sous la fourchette de ta discipline (${fmt(d.lo, 2)} à ${fmt(d.hi, 2)}) : profil très économe, mais qui peut manquer de punch.` : `Tu es dans la fourchette de ta discipline (${fmt(d.lo, 2)} à ${fmt(d.hi, 2)}).`; }
       if (key === 'vo2max') { val = fmt(r.vo2max); read = `Chaque point gagné vaut environ ${fmt(r.sensVo2)} W de plus à SL2 pour toi.`; }
       if (key === 'pma') { val = fmt(r.pma); read = `Soit ${fmt(r.pma / bw, 2)} W/kg.`; }
-      if (key === 'sl2') { val = fmt(r.pmlss); read = `Soit ${fmt(r.pmlss / bw, 2)} W/kg, à ${fmt(r.pctMlss * 100)} % de ta VO2max. Ta puissance critique mesurée est de ${fmt(r.cp.cp)} W : concordance ${r.agreement}.`; }
+      if (key === 'sl2') { val = fmt(r.pmlss); read = `Soit ${fmt(r.pmlss / bw, 2)} W/kg, à ${fmt(r.pctMlss * 100)} % de ta VO2max. Ta puissance critique mesurée est de ${fmt(r.cp.cp)} W${r.agreement ? ' : concordance ' + AGR[r.agreement] : ''}.`; }
       if (key === 'sl1') { val = fmt(r.lt1); read = `Ton SL1 est à ${fmt(r.lt1 / r.pmlss * 100)} % de ton SL2. Tes sorties d'endurance se font en dessous de ${fmt(r.lt1)} W.`; }
       if (key === 'cp') { val = `${fmt(r.cp.cp)} · ${fmt(r.cp.wprime / 1000, 1)}`; read = `Ta réserve W' représente ${fmt(r.cp.wprime / bw / 1000, 2)} kJ/kg.`; }
       if (key === 'fatmax' && r.fatmax) { val = fmt(r.fatmax.P); read = `À cette puissance tu brûles environ ${fmt(r.fatmax.fatGh)} g de graisses par heure, à ${fmt(r.fatmax.pctVo2max * 100)} % de ta VO2max.`; }
       if (key === 'cho') { val = fmt(r.choMLSS); read = `À SL1, tu en brûles environ ${fmt(r.choLT1)} g/h.`; }
     }
+    const R = window.REFS, SE = window.SESSIONS, ids = [];
+    const cite = list => (list && list.length) ? `<sup class="cite">${list.map(id => { if (!ids.includes(id)) ids.push(id); return ids.indexOf(id) + 1; }).join(', ')}</sup>` : '';
+    const sci = (x.science || []).map(q => `<li>${esc(q.t)}${cite(q.r)}</li>`).join('');
+    const zs = new Set();
+    const ses = Object.entries(x.sessions || {}).map(([g, list]) => `<div class="sgroup"><h5>${esc(g)}</h5>${list.map(id => { const q = SE[id]; (q.d.match(/Z[1-7]/g) || []).forEach(z => zs.add(+z[1])); return `<div class="stype"><div><strong>${esc(q.n)}</strong> <span class="pill ${q.tag === 'étude' ? 'aero' : ''}">${q.tag === 'étude' ? 'testé dans une étude' : 'pratique de terrain'}</span>${q.ref ? cite([q.ref]) : ''}</div><div class="small muted">${esc(q.d)}</div></div>`; }).join('')}</div>`).join('');
+    const myZ = r && r.zones && zs.size ? `<p class="tiny">Tes zones : ${[...zs].sort().map(n => { const z = r.zones[n - 1]; return `Z${n} ${z.hi == null ? '> ' + fmt(z.lo) : fmt(z.lo) + ' à ' + fmt(z.hi)} W`; }).join(' · ')}</p>` : (ses ? '<p class="tiny">Les zones (Z1 à Z7) renvoient à ton tableau de zones, calculé sur tes seuils.</p>' : '');
+    const refs = ids.map(id => { const f = R[id], txt = `${esc(f.a)} (${f.y}). ${esc(f.t)}. <em>${esc(f.j)}</em>.`; return `<li>${f.u ? `<a href="${f.u}" target="_blank" rel="noopener">${txt}</a>` : txt}</li>`; }).join('');
+    const EV = { solide: ['ok', 'Bien établi'], 'modéré': ['aero', 'Établi en partie'], 'limité': ['warn', "Peu d'études"] }[x.evidence];
     $('sheetBody').innerHTML = `<div class="row between"><div><h4>${esc(x.unit)}</h4><h2>${esc(x.title)}</h2></div><button class="btn sm ghost" id="shClose">Fermer</button></div>
       ${val ? `<div class="big num" style="color:var(--${x.color === 'ink' ? 'ink' : x.color})">${val}</div>` : ''}
       ${read ? `<div class="note ok">${esc(read)}</div>` : ''}
       <div><h4>C'est quoi</h4><p>${esc(x.what)}</p></div>
       <div><h4>Pourquoi ça compte</h4><p>${esc(x.why)}</p></div>
+      ${x.how ? `<div><h4>Comment c'est calculé ici</h4><p>${esc(x.how)}</p></div>` : ''}
       <div><h4>Ce qui le fait bouger</h4><ul class="notes">${x.move.map(m => `<li>${esc(m)}</li>`).join('')}</ul></div>
+      ${sci ? `<div><h4>Ce que disent les études ${EV ? `<span class="pill ${EV[0]}">${EV[1]}</span>` : ''}</h4><ul class="notes sci">${sci}</ul></div>` : ''}
+      ${ses ? `<div><h4>Types de séances</h4>${ses}${myZ}</div>` : ''}
       <div><h4>Ce que ça change ailleurs</h4><p>${esc(x.impact)}</p></div>
       <div class="note warn"><strong>À savoir.</strong> ${esc(x.trap)}</div>
+      ${refs ? `<details class="refs"><summary>Références (${ids.length})</summary><ol>${refs}</ol></details>` : ''}
       ${S.subject && S.tests.length ? '<a class="btn" href="#lab" id="shLab">Tester dans le MetaLab</a>' : ''}`;
-    const sh = $('sheet'); sh.showModal();
+    const sh = $('sheet'); if (!sh.open) sh.showModal(); sh.scrollTop = 0;
     $('shClose').addEventListener('click', () => sh.close());
     const l = $('shLab'); if (l) l.addEventListener('click', () => sh.close());
   }
@@ -190,7 +214,7 @@
     const dl = (a, b, d) => (prev && a != null && b != null) ? `<span class="${a - b >= 0 ? 'up' : 'down'}">${a - b >= 0 ? '+' : ''}${fmt(a - b, d)}</span> ` : '';
     const T = (key, c, label, value, unit, hint) => `<button class="tile c-${c}" data-x="${key}"><span class="label">${label}<span class="q">?</span></span><span class="value">${value}<small>${unit}</small></span><span class="hint">${hint}</span></button>`;
     return `<div class="tiles">
-      ${T('vlamax', 'gly', 'VLamax', r.vlamaxEstimated ? fmt(r.vlamax, 2) : '–', 'mmol/L/s', r.vlamaxEstimated ? dl(r.vlamax, prev && prev.vlamax, 2).replace(/class="(up|down)"/, 'class="muted"') + 'puissance glycolytique' : 'pas de sprint')}
+      ${T('vlamax', 'gly', 'VLamax', r.vlamaxEstimated ? fmt(r.vlamax, 2) : '–', 'mmol/L/s', r.vlamaxEstimated ? dl(r.vlamax, prev && prev.vlamax, 2).replace(/class="(up|down)"/, 'class="muted"') + (r.vlamaxSource === 'sprint' ? 'puissance glycolytique' : r.vlamaxSource === 'plafond' ? 'ajustée : sprint faible' : 'déduite des efforts longs') : '')}
       ${T('vo2max', 'aero', 'VO2max', fmt(r.vo2max), 'ml/kg/min', dl(r.vo2max, prev && prev.vo2max, 1) + 'estimée')}
       ${T('pma', 'aero', 'PMA', fmt(r.pma), 'W', dl(r.pma, prev && prev.pma, 0) + fmt(r.pma / bw, 2) + ' W/kg')}
       ${T('sl2', 'la', 'SL2 · seuil', fmt(r.pmlss), 'W', dl(r.pmlss, prev && prev.pmlss, 0) + fmt(r.pmlss / bw, 2) + ' W/kg')}
@@ -207,18 +231,25 @@
     const t = lastTest(), r = lastResult(), race = nextRace();
     const since = t ? -daysTo(t.test_date) : null;
     v.innerHTML = `<div class="head"><div><div class="eyebrow">Tableau de bord</div><h1>Bonjour ${esc(S.me.first_name || '')}</h1></div>${race ? `<span class="pill gly">${esc(race.name)} dans ${daysTo(race.race_date)} j</span>` : ''}</div>
-      ${!r ? `<div class="card"><h2>Ton premier test</h2><p class="lead">Deux séances sur route, avec un jour de repos entre les deux. Lis le protocole, roule, puis dépose tes fichiers.</p><div class="row"><a class="btn primary" href="#protocole">Voir le protocole</a><a class="btn" href="#test">Déposer mes fichiers</a></div></div>` :
+      ${!r ? `${accessCard()}<div class="card"><h2>Ton premier test, en 4 étapes</h2><ol class="steps">
+          <li><div><span class="t">Complète ton profil</span>${S.me.weight_kg && S.me.birth_year ? ' <span class="pill ok">fait</span>' : ' <a class="btn sm" href="#profil">Compléter</a>'}<div class="small muted">Poids, année de naissance, discipline visée.</div></div></li>
+          <li><div><span class="t">Lis le protocole</span><span class="dur">5 min</span><div class="small muted">Deux séances d'environ 1 h 20, sur ta côte habituelle, sur le plat ou sur home trainer.</div></div></li>
+          <li><div><span class="t">Roule tes deux séances</span><span class="dur">48 h au plus entre les deux</span><div class="small muted">Séance 1 : deux sprints de 20 s et 12 minutes. Séance 2 : 3 minutes et 6 minutes.</div></div></li>
+          <li><div><span class="t">Dépose tes deux fichiers .fit</span><div class="small muted">Les efforts sont repérés tout seuls et ton profil s'affiche aussitôt.</div></div></li></ol>
+        <div class="row"><a class="btn primary" href="#protocole">Voir le protocole</a><a class="btn" href="#test">Déposer mes fichiers</a></div></div>` :
       `<div class="card"><header><h2>Ton profil au ${fmtDate(t.test_date)}</h2><span class="pill ${since > 56 ? 'warn' : 'ok'}">${since > 56 ? 'Test à refaire' : 'Test à jour'}</span></header>${tiles(r)}<p class="tiny">Touche une valeur pour comprendre ce qu'elle veut dire. ${since > 56 ? 'Ton dernier test a plus de 8 semaines.' : 'Prochain test conseillé vers le ' + fmtDate(window.Engine.addDays(t.test_date, 49)) + '.'}</p>
         <div class="row"><a class="btn" href="#resultats">Rapport complet</a><a class="btn" href="#lab">Ouvrir le MetaLab</a></div></div>`}
-      <div class="grid"><div class="card"><header><h3>Prochaines courses</h3><a class="btn sm" href="#profil">Gérer</a></header>${S.races.filter(x => x.race_date >= today()).slice(0, 4).map(x => `<div class="row between"><span><strong>${esc(x.name)}</strong> <span class="pill">${esc(x.priority)}</span></span><span class="num muted">${fmtDate(x.race_date)} · J-${daysTo(x.race_date)}</span></div>`).join('') || '<p class="muted small">Aucune course enregistrée. Ajoute tes objectifs dans ton profil : ton coach construit ta préparation autour.</p>'}</div>
+      <div class="grid"><div class="card"><header><h3>Prochaines courses</h3><a class="btn sm" href="#profil">Gérer</a></header>${S.races.filter(x => x.race_date >= today()).slice(0, 4).map(x => `<div class="row between"><span><strong>${esc(x.name)}</strong> <span class="pill">${esc(x.priority)}</span></span><span class="num muted">${fmtDate(x.race_date)} · J-${daysTo(x.race_date)}</span></div>`).join('') || '<p class="muted small">Aucune course enregistrée. Ajoute tes objectifs dans ton profil pour garder le compte à rebours sous les yeux.</p>'}</div>
       <div class="card"><h3>Bien refaire le test</h3><ul class="notes"><li>Même route, même sens, mêmes conditions qu'au test précédent.</li><li>Pas de côte près de chez toi ? Fais tous les efforts sur le plat, et garde ce choix à chaque fois.</li><li>48 heures au plus entre les deux séances, avec un jour de repos entre les deux.</li></ul></div></div>`;
     if (r) bindTiles(v, r);
+    bindAccess();
   };
 
   // ---------- vue : protocole ----------
   S.views.protocole = async v => {
     v.innerHTML = `<div class="head"><div><div class="eyebrow">Test de terrain</div><h1>Le protocole</h1></div></div>
       <p class="lead">Deux séances. Le résultat n'a de valeur que si tu refais exactement la même chose à chaque test : ce qui change d'un test à l'autre, ce doit être toi, pas la route ni la météo.</p>
+      <div class="note warn"><strong>Ta santé d'abord.</strong> Ce protocole demande des efforts maximaux. Ne le fais que si tu es en bonne santé et habitué à l'effort intense. Au moindre doute (problème cardiaque ou respiratoire, reprise après une longue pause, plus de 40 ans sans suivi récent), demande l'avis d'un médecin avant. Arrête tout de suite en cas de douleur dans la poitrine, de malaise ou de vertige.</div>
       <div class="grid">
         <div class="card"><h3>Les règles</h3><ul class="notes">
           <li><strong>Même route à chaque test</strong>, même sens, même point de départ pour chaque effort.</li>
@@ -257,13 +288,16 @@
         <li>L'idéal est un test dans chaque condition, mais deux tests rapprochés, c'est lourd. Choisis celle où tu t'entraînes le plus, et garde-la d'un test à l'autre.</li>
         <li>Si ton test a été fait sur route et que tu fais une séance sur home trainer, vise le bas de la zone plutôt que le haut. Mets un ventilateur et bois davantage.</li>
       </ul></div>
-      <div class="card"><h3>Composition corporelle (facultatif)</h3><p class="muted small">Si tu as une mesure de ta masse grasse (DEXA, impédancemétrie professionnelle, plis cutanés), entre-la avec ton test : l'estimation de la VLamax sera plus juste. Garde toujours la même méthode d'un test à l'autre. Sans mesure, l'outil utilise une valeur de référence et le signale.</p><div class="row"><a class="btn primary" href="#test">J'ai roulé, je dépose mes fichiers</a></div></div>`;
+      <div class="card"><h3>Composition corporelle (facultatif)</h3><p class="muted small">Si tu as une mesure de ta masse grasse (DEXA, impédancemétrie professionnelle, plis cutanés), entre-la avec ton test : l'estimation de la VLamax sera plus juste. Garde toujours la même méthode d'un test à l'autre. Sans mesure, l'outil utilise une valeur de référence et le signale.</p><div class="row">${S.demo ? '<a class="btn primary" href="#inscription">Créer mon compte pour faire le test</a>' : '<a class="btn primary" href="#test">J\'ai roulé, je dépose mes fichiers</a>'}</div></div>`;
   };
+
+  let curTest = null;
 
   // ---------- vue : test ----------
   S.views.test = async v => {
     if (isCoach()) { v.innerHTML = '<div class="note">Le dépôt de test se fait depuis le compte de l\'athlète.</div>'; return; }
     v.innerHTML = `<div class="head"><div><div class="eyebrow">Nouveau test</div><h1>Dépose tes fichiers</h1></div></div>
+      ${accessCard()}
       <div class="card"><div class="form">
         <div class="field"><label for="tDate">Date de la séance 1</label><input id="tDate" type="date" value="${today()}"></div>
         <div class="field"><label for="tWeight">Poids du matin</label><input id="tWeight" type="number" inputmode="decimal" min="35" max="160" step="0.1" value="${S.me.weight_kg || ''}"><span class="unit">kg</span></div>
@@ -274,7 +308,7 @@
       <div class="card"><label class="drop" id="drop"><input id="fileIn" type="file" accept=".fit,.FIT" multiple><strong>Glisse ici tes deux fichiers .fit</strong><br><span class="small">ou touche pour les choisir. Export « fichier original » depuis Garmin Connect, Wahoo, Strava ou Intervals.icu.</span></label><div id="files" style="display:flex;flex-direction:column;gap:12px"></div></div>
       <div class="card"><header><h3>Efforts retenus</h3><span class="tiny">Remplis depuis tes fichiers. Tu peux corriger.</span></header><div class="tablewrap"><table><thead><tr><th>Effort</th><th class="num">Puissance moyenne</th><th class="num">Pic</th><th class="num">FC</th><th>Source</th></tr></thead><tbody>
         ${['s1', 's2', 'p3', 'p6', 'p12'].map(k => `<tr><td>${LABELS[k]}</td><td class="num"><input id="in_${k}" type="number" inputmode="numeric" min="0"> W</td><td class="num">${k[0] === 's' ? `<input id="in_${k}peak" type="number" inputmode="numeric" min="0"> W` : '–'}</td><td class="num"><input id="in_${k}hr" type="number" inputmode="numeric" min="0" style="width:70px"></td><td class="tiny" id="src_${k}">à la main</td></tr>`).join('')}
-      </tbody></table></div><div class="row"><button class="btn primary" id="run">Calculer mon profil</button><span class="small muted" id="st"></span></div></div>`;
+      </tbody></table></div><div class="row"><button class="btn primary" id="run">${canTest() ? 'Calculer mon profil' : 'Débloquer pour calculer mon profil'}</button><span class="small muted" id="st"></span></div></div>`;
     S.files = []; S.src = {};
     $('tFatM').addEventListener('change', () => { const n = $('tFatM').value === 'none'; $('tFat').disabled = n; if (n) $('tFat').value = ''; });
     ['s1', 's2', 'p3', 'p6', 'p12'].forEach(k => $('in_' + k).addEventListener('input', () => { S.src[k] = { src: 'à la main', talac: null }; $('src_' + k).textContent = 'à la main'; }));
@@ -284,6 +318,7 @@
     drop.addEventListener('drop', ev => addFiles(ev.dataTransfer.files));
     $('fileIn').addEventListener('change', ev => { addFiles(ev.target.files); ev.target.value = ''; });
     $('run').addEventListener('click', saveTest);
+    bindAccess();
   };
   async function addFiles(list) {
     for (const f of Array.from(list)) {
@@ -316,6 +351,7 @@
     g.strokeStyle = css('--ink-2'); g.lineWidth = 1; g.beginPath(); ds.xs.forEach((x, i) => { const px = x / F.stream.n * w, py = h - ds.ys[i] / max * (h - 6) - 3; i ? g.lineTo(px, py) : g.moveTo(px, py); }); g.stroke();
   }
   async function saveTest() {
+    if (!canTest()) { toast('Débloque ton test pour calculer ton profil'); const pw = document.querySelector('.paywall'); if (pw) pw.scrollIntoView({ behavior: 'smooth', block: 'center' }); return; }
     const weight = +$('tWeight').value; if (!(weight >= 35 && weight <= 160)) { toast('Indique ton poids du matin'); $('tWeight').focus(); return; }
     const efforts = {};
     for (const k of ['s1', 's2', 'p3', 'p6', 'p12']) {
@@ -334,11 +370,10 @@
     const { error } = await S.sb.from('tests').insert(row); $('run').disabled = false;
     if (error) { err(error); return; }
     if (!S.me.weight_kg) await S.sb.from('profiles').update({ weight_kg: weight }).eq('id', S.me.id);
-    await loadSubjectData(); toast('Test enregistré'); location.hash = '#resultats';
+    await refreshMe(); await loadSubjectData(); curTest = null; toast('Test enregistré'); location.hash = '#resultats';
   }
 
   // ---------- vue : résultats ----------
-  let curTest = null;
   S.views.resultats = async v => {
     if (!S.subject) { location.hash = '#athletes'; return; }
     if (!S.tests.length) { v.innerHTML = `<div class="head"><h1>Résultats</h1></div><div class="card empty"><p>Aucun test pour l'instant.</p>${isCoach() ? '' : '<a class="btn primary" href="#protocole">Voir le protocole</a>'}</div>`; return; }
@@ -355,11 +390,13 @@
           <div class="gauge"><div class="range" style="left:${pos(d.lo)}%;width:${pos(d.hi) - pos(d.lo)}%"></div>${r.vlamaxEstimated ? `<div class="marker" style="left:${pos(r.vlamax)}%"><span>${fmt(r.vlamax, 2)}</span></div>` : ''}</div>
           <div class="gauge-scale"><span>0,2 endurant</span><span>0,6</span><span>explosif 1,0</span></div>
           <p class="small">${!r.vlamaxEstimated ? 'Sans sprint, la VLamax ne peut pas être estimée.' : r.vlamax > d.hi ? `Ta VLamax est au-dessus de la fourchette visée pour ta discipline (cadre blanc). La baisser ferait monter ton seuil et économiserait tes glucides.` : r.vlamax < d.lo ? `Ta VLamax est sous la fourchette visée (cadre blanc). Moteur très économe, mais il te manque de l'explosivité pour cette discipline.` : `Ta VLamax est dans la fourchette visée pour ta discipline (cadre blanc). Le levier principal devient la VO2max.`}</p>
+          ${r.vlamaxSource !== 'sprint' ? `<p class="tiny">VLamax ${r.vlamaxSource === 'profil' ? 'déduite de tes efforts de 3, 6 et 12 minutes' : 'ajustée pour rester cohérente avec ta puissance critique'} : à confirmer avec deux sprints vraiment à fond.</p>` : ''}
           ${r.sprintRes ? `<dl class="kv"><dt>Meilleur sprint</dt><dd>${fmt(r.sprint.pMean)} W sur 20 s · ${fmt(r.sprint.pMean / bw, 1)} W/kg · pic ${fmt(r.sprint.peak)} W</dd><dt>Énergie du sprint</dt><dd>aérobie ${fmt(r.sprintRes.shares.aero * 100)} % · phosphocréatine ${fmt(r.sprintRes.shares.pcr * 100)} % · glycolyse ${fmt(r.sprintRes.shares.lactic * 100)} %</dd></dl>` : ''}</div>
-        <div class="card"><header><h3>Fiabilité du test</h3><span class="pill ${ag}">concordance ${r.agreement || '–'}</span></header>
-          <p class="small">Deux méthodes indépendantes estiment ton seuil : la puissance critique mesurée sur tes efforts (<strong class="num">${fmt(r.cp.cp)} W</strong>) et le modèle métabolique (<strong class="num">${fmt(r.pmlss)} W</strong>). Écart : ${fmt((r.ratioCpMlss - 1) * 100, 1)} %, attendu entre 0 et 8 %.</p>
-          <dl class="kv"><dt>Seuils ventilatoires (estimés)</dt><dd>SV1 ${fmt(r.sv1)} W · SV2 ${fmt(r.sv2)} W</dd><dt>FTP pour Intervals.icu</dt><dd>${fmt(r.pmlss)} W</dd><dt>1 min · 20 min · 60 min</dt><dd>${fmt(r.p1min)} · ${fmt(r.p20min)} · ${fmt(r.p60min)} W</dd></dl>
-          ${r.notes.length ? `<ul class="notes">${r.notes.map(n => `<li>${esc(n)}</li>`).join('')}</ul>` : ''}</div>
+        <div class="card"><header><h3>Fiabilité du test</h3>${r.agreement ? `<span class="pill ${ag}">concordance ${AGR[r.agreement]}</span>` : '<span class="pill">sans double vérification</span>'}</header>
+          <p class="small">${r.ratioCpMlss != null ? `Deux lectures indépendantes de ton seuil : ta puissance critique, mesurée sur tes efforts (<strong class="num">${fmt(r.cp.cp)} W</strong>), et le modèle métabolique nourri par ton sprint (<strong class="num">${fmt(r.pmlssSprint)} W</strong>). Écart : ${fmt((r.ratioCpMlss - 1) * 100, 1)} %. On attend une puissance critique de 0 à 10 % au-dessus du seuil.` : `Sans sprint exploitable, ton seuil est calé sur ta puissance critique mesurée (<strong class="num">${fmt(r.cp.cp)} W</strong>). Refais les sprints au prochain test pour retrouver la double vérification.`}</p>
+          <dl class="kv">${r.vlamaxSprint != null ? `<dt>VLamax d'après ton sprint</dt><dd>${fmt(r.vlamaxSprint, 2)}</dd>` : ''}<dt>VLamax d'après tes efforts longs</dt><dd>${fmt(r.vlamaxProfile, 2)}</dd><dt>Seuils ventilatoires (estimés)</dt><dd>SV1 ${fmt(r.sv1)} W · SV2 ${fmt(r.sv2)} W</dd><dt>FTP pour Intervals.icu</dt><dd>${fmt(r.pmlss)} W</dd><dt>1 min · 20 min · 60 min</dt><dd>${fmt(r.p1min)} · ${fmt(r.p20min)} · ${fmt(r.p60min)} W</dd></dl>
+          ${r.notes.length ? `<ul class="notes">${r.notes.map(n => `<li>${esc(n)}</li>`).join('')}</ul>` : ''}
+          <p class="tiny">Ces valeurs sont estimées depuis ta puissance. Même avec des mesures de laboratoire, ce modèle garde environ 20 W d'incertitude sur le seuil : lis surtout l'évolution d'un test à l'autre.</p></div>
       </div>
       <div class="grid">
         <div class="card"><header><h3>Tes zones</h3><span class="tiny">ancrées sur SL1, SL2 et PMA</span></header><div class="zones">${(r.zones || []).map(z => `<div class="zone" style="--zc:${ZC[z.n - 1]}"><span class="z">Z${z.n}</span><span><strong>${z.name}</strong><div class="d">${z.desc}</div></span><span class="w">${z.hi == null ? '> ' + fmt(z.lo) : fmt(z.lo) + ' à ' + fmt(z.hi)} W</span></div>`).join('')}</div></div>
@@ -369,7 +406,7 @@
       </div>
       ${S.tests.length > 1 ? `<div class="grid"><div class="card"><header><h3>Progression · VLamax et VO2max</h3></header><div class="chart"><canvas id="chH1"></canvas></div></div><div class="card"><header><h3>Progression · puissances</h3></header><div class="chart"><canvas id="chH2"></canvas></div></div></div>` : ''}
       <div class="card"><header><h3>Tous les tests</h3></header><div class="tablewrap"><table><thead><tr><th>Date</th><th class="num">Poids</th><th class="num">VLamax</th><th class="num">VO2max</th><th class="num">PMA</th><th class="num">SL1</th><th class="num">SL2</th><th class="num">FatMax</th><th class="num">Sprint</th><th class="num">3 min</th><th class="num">6 min</th><th class="num">12 min</th><th></th></tr></thead><tbody>
-        ${S.tests.slice().reverse().map(x => { const s = x.summary || {}, e = x.efforts || {}; return `<tr><td>${fmtDate(x.test_date)}${x.notes ? `<div class="tiny">${esc(x.notes)}</div>` : ''}</td><td class="num">${fmt(x.weight_kg, 1)}</td><td class="num">${s.vlamax != null ? fmt(s.vlamax, 2) : '–'}</td><td class="num">${fmt(s.vo2max)}</td><td class="num">${fmt(s.pma)}</td><td class="num">${fmt(s.sl1)}</td><td class="num">${fmt(s.sl2)}</td><td class="num">${fmt(s.fatmax)}</td><td class="num">${fmt(Math.max(e.s1 ? e.s1.p : 0, e.s2 ? e.s2.p : 0) || null)}</td><td class="num">${fmt(e.p3 && e.p3.p)}</td><td class="num">${fmt(e.p6 && e.p6.p)}</td><td class="num">${fmt(e.p12 && e.p12.p)}</td><td><button class="btn sm danger" data-del="${x.id}">Supprimer</button></td></tr>`; }).join('')}</tbody></table></div></div>`;
+        ${S.tests.slice().reverse().map(x => { const s = x.summary || {}, e = x.efforts || {}; return `<tr><td>${fmtDate(x.test_date)}${x.notes ? `<div class="tiny">${esc(x.notes)}</div>` : ''}</td><td class="num">${fmt(x.weight_kg, 1)}</td><td class="num">${s.vlamax != null ? fmt(s.vlamax, 2) : '–'}</td><td class="num">${fmt(s.vo2max)}</td><td class="num">${fmt(s.pma)}</td><td class="num">${fmt(s.sl1)}</td><td class="num">${fmt(s.sl2)}</td><td class="num">${fmt(s.fatmax)}</td><td class="num">${fmt(Math.max(e.s1 ? e.s1.p : 0, e.s2 ? e.s2.p : 0) || null)}</td><td class="num">${fmt(e.p3 && e.p3.p)}</td><td class="num">${fmt(e.p6 && e.p6.p)}</td><td class="num">${fmt(e.p12 && e.p12.p)}</td><td>${S.demo ? '' : `<button class="btn sm danger" data-del="${x.id}">Supprimer</button>`}</td></tr>`; }).join('')}</tbody></table></div></div>`;
     bindTiles(v, r);
     $('selT').addEventListener('change', () => { curTest = $('selT').value; route(); });
     $('pdf').addEventListener('click', () => pdf(t, r));
@@ -400,7 +437,7 @@
 
   // ---------- rapport PDF ----------
   async function pdf(t, r) {
-    if (typeof html2pdf === 'undefined') { toast('Module PDF pas encore chargé, réessaie dans un instant'); return; }
+    if (typeof html2pdf === 'undefined') { toast('Préparation du PDF…'); try { await loadScript('vendor/html2pdf.bundle.min.js'); } catch (e) { return err(e); } }
     const el = $('report'), bw = r.bw, d = disc();
     const img = (cfg) => { const c = document.createElement('canvas'); c.width = 700; c.height = 320; c.style.cssText = 'position:fixed;left:-9999px;width:700px;height:320px'; document.body.appendChild(c); const ch = new Chart(c, cfg); const u = ch.toBase64Image('image/png', 1); ch.destroy(); c.remove(); return u; };
     const lo = (y) => ({ responsive: false, animation: false, devicePixelRatio: 2, plugins: { legend: { labels: { color: '#111827' } } }, scales: { x: { type: 'linear', title: { display: true, text: 'Puissance (W)' } }, y: { min: 0, title: { display: true, text: y } } } });
@@ -410,7 +447,7 @@
     const cell = (l, v, u) => `<div><span>${l}</span><b>${v}</b>${u}</div>`;
     el.innerHTML = `<div class="rp"><h1>MetaCyclist · Profil métabolique</h1><p>${esc(fullName(S.subject))} · test du ${fmtDate(t.test_date)} · ${fmt(t.weight_kg, 1)} kg${t.fat_pct != null ? ' · masse grasse ' + fmt(t.fat_pct, 1) + ' % (' + esc(FAT[t.fat_method]) + ')' : ''} · ${esc(d.name)}</p>
       <h2>Valeurs clés</h2><div class="rt">${cell('VLamax', r.vlamaxEstimated ? fmt(r.vlamax, 2) : '–', 'mmol/L/s')}${cell('VO2max estimée', fmt(r.vo2max), 'ml/kg/min')}${cell('PMA', fmt(r.pma), 'W · ' + fmt(r.pma / bw, 2) + ' W/kg')}${cell('SL2 (seuil)', fmt(r.pmlss), 'W · ' + fmt(r.pmlss / bw, 2) + ' W/kg')}${cell('SL1', fmt(r.lt1), 'W · ' + fmt(r.lt1 / bw, 2) + ' W/kg')}${cell('FatMax', r.fatmax ? fmt(r.fatmax.P) : '–', 'W · ' + (r.fatmax ? fmt(r.fatmax.fatGh) : '–') + ' g/h')}${cell('Glucides au seuil', fmt(r.choMLSS), 'g/h')}${cell("CP · W'", fmt(r.cp.cp), 'W · ' + fmt(r.cp.wprime / 1000, 1) + ' kJ')}</div>
-      <p style="margin-top:8px">Concordance entre puissance critique mesurée et seuil modélisé : <b>${r.agreement}</b> (écart ${fmt((r.ratioCpMlss - 1) * 100, 1)} %). </p><p>Fourchette de VLamax visée pour la discipline : ${fmt(d.lo, 2)} à ${fmt(d.hi, 2)}.</p>
+      <p style="margin-top:8px">${r.ratioCpMlss != null ? `Concordance entre puissance critique mesurée et seuil modélisé : <b>${AGR[r.agreement]}</b> (écart ${fmt((r.ratioCpMlss - 1) * 100, 1)} %).` : 'Seuil calé sur la puissance critique mesurée (pas de sprint exploitable).'}${r.vlamaxSource !== 'sprint' ? ' VLamax ' + (r.vlamaxSource === 'profil' ? 'déduite des efforts longs.' : 'ajustée sur la puissance critique.') : ''}</p><p>Fourchette de VLamax visée pour la discipline : ${fmt(d.lo, 2)} à ${fmt(d.hi, 2)}.</p>
       <div class="two"><div><h2>Zones de puissance</h2><table><tbody>${(r.zones || []).map(z => `<tr><td><b>Z${z.n}</b> ${z.name}</td><td style="text-align:right">${z.hi == null ? '> ' + fmt(z.lo) : fmt(z.lo) + ' à ' + fmt(z.hi)} W</td></tr>`).join('')}</tbody></table></div>
       <div><h2>Efforts du test</h2><table><tbody>${['s1', 's2', 'p3', 'p6', 'p12'].filter(k => t.efforts[k]).map(k => `<tr><td>${LABELS[k]}</td><td style="text-align:right">${fmt(t.efforts[k].p)} W${t.efforts[k].peak ? ' (pic ' + fmt(t.efforts[k].peak) + ')' : ''}</td><td style="text-align:right">${t.efforts[k].hr ? fmt(t.efforts[k].hr) + ' bpm' : ''}</td></tr>`).join('')}</tbody></table></div></div>
       <div class="two"><div><h2>Lactate</h2><img src="${i1}" alt=""></div><div><h2>Carburants</h2><img src="${i2}" alt=""></div></div>
@@ -437,13 +474,14 @@
       <div class="grid" style="grid-template-columns:minmax(280px,380px) 1fr">
         <div class="card">
           <div class="slider c-gly"><label for="sVla">VLamax <button class="q btn ghost" data-x="vlamax" style="padding:0 6px;border-radius:50%">?</button></label><output id="oVla"></output><input id="sVla" type="range" min="0.2" max="1" step="0.01"><span class="tiny">Fourchette de ta discipline : ${fmt(d.lo, 2)} à ${fmt(d.hi, 2)}</span></div>
-          <div class="slider c-aero"><label for="sVo2">VO2max <button class="q btn ghost" data-x="vo2max" style="padding:0 6px;border-radius:50%">?</button></label><output id="oVo2"></output><input id="sVo2" type="range" min="-8" max="12" step="0.5"><span class="tiny">Un gain de 3 à 5 % sur une saison est un bon résultat chez un cycliste entraîné</span></div>
+          <div class="slider c-aero"><label for="sVo2">VO2max <button class="q btn ghost" data-x="vo2max" style="padding:0 6px;border-radius:50%">?</button></label><output id="oVo2"></output><input id="sVo2" type="range" min="-8" max="12" step="0.5"><span class="tiny">Repère : +8,7 % en 10 semaines d'intervalles courts chez des cyclistes entraînés. Chez les élites, la marge est bien plus mince.</span></div>
           <div class="slider c-fat"><label for="sW">Poids${fat0 != null ? ' (masse grasse)' : ''}</label><output id="oW"></output><input id="sW" type="range" min="-8" max="4" step="0.5"><span class="tiny">${fat0 != null ? `Le poids perdu ou pris est compté en masse grasse (aujourd'hui ${fmt(fat0, 1)} %)` : 'À moteur égal : la VO2max par kilo change avec le poids'}</span></div>
           <div class="row"><button class="btn sm" data-p="vla">VLamax −0,10</button><button class="btn sm" data-p="vo2">VO2max +3</button><button class="btn sm" data-p="w">−2 kg</button></div>
           <div class="note" id="labText"></div>
         </div>
         <div class="card"><div class="cmp" id="cmp"></div></div>
       </div>
+      <div class="card hidden" id="labHowCard"><header><h3>Comment y arriver</h3><span class="tiny">types de séances, à lire avec tes zones</span></header><div class="how" id="labHow"></div></div>
       <div class="grid"><div class="card"><header><h3>Lactate</h3><span class="tiny">trait plein : aujourd'hui · pointillé : simulé</span></header><div class="chart"><canvas id="lLa"></canvas></div></div><div class="card"><header><h3>Carburants</h3><span class="tiny">g/h</span></header><div class="chart"><canvas id="lFu"></canvas></div></div></div>
       <div class="grid">${['vlamax', 'vo2max', 'fatmax'].map(k => `<div class="card"><h3>${X[k].title}</h3><p class="small muted">${esc(X[k].impact)}</p><button class="btn sm" data-x="${k}">En savoir plus</button></div>`).join('')}</div>`;
     const baseView = { curve: base.curve, lt1: base.sl1 };
@@ -460,6 +498,14 @@
       if (Math.abs(L.vo2) >= 0.5) parts.push(L.vo2 > 0 ? 'Une VO2max plus haute relève le plafond : PMA, seuils et FatMax montent ensemble.' : 'Une VO2max plus basse abaisse tout l\'édifice.');
       if (Math.abs(L.dw) >= 0.5) parts.push(L.dw < 0 ? 'À moteur égal, moins de poids augmente surtout les watts par kilo : décisif en montée, presque neutre sur le plat.' : 'Plus de poids pénalise surtout les watts par kilo en montée.');
       $('labText').innerHTML = parts.length ? `${parts.map(esc).join(' ')} <strong>Bilan sur le seuil : ${dS >= 0 ? '+' : ''}${fmt(dS)} W.</strong>` : 'Ton profil actuel. Bouge un curseur pour simuler un progrès.';
+      const SE = window.SESSIONS, li = list => list.map(id => `<li><strong>${esc(SE[id].n)}</strong> : ${esc(SE[id].d)}</li>`).join(''), how = [];
+      if (L.vla < vla0 - 0.005) how.push(`<div><h4>Faire baisser la VLamax</h4><ul class="notes">${li(['z2', 'tempo', 'sit'])}</ul><p class="tiny">Repère : dans une étude, 6 semaines de sprints de 30 s ont suffi à la faire baisser chez tous les participants. Le reste vient surtout de l'expérience des entraîneurs.</p></div>`);
+      if (L.vla > vla0 + 0.005) how.push(`<div><h4>Faire monter la VLamax</h4><ul class="notes">${li(['sprint', 'force'])}</ul><p class="tiny">Peu d'études ici : ce sont des pratiques de terrain. Garde ton volume d'endurance pour ne pas perdre ton seuil.</p></div>`);
+      if (L.vo2 >= 0.5) how.push(`<div><h4>Faire monter la VO2max</h4><ul class="notes">${li(['i3030', 'i3015', 'long', 'z2'])}</ul><p class="tiny">Deux séances d'intensité par semaine suffisent, le reste en endurance.${L.vo2 / (vo2abs / bw0) > 0.1 ? ' Le gain que tu simules dépasse ce que les études montrent en quelques mois.' : ''}</p></div>`);
+      if (L.dw <= -0.5) how.push(`<div><h4>Perdre du poids sans perdre de moteur</h4><ul class="notes"><li>Lentement, et en dehors des blocs intenses et des semaines de course.</li><li>Garde les glucides autour des séances dures : c'est le reste de la journée qui s'ajuste.</li><li>Si la puissance baisse ou si la fatigue s'installe, tu es allé trop loin.</li></ul><p class="tiny">Au-delà de 2 à 3 kg, fais-toi accompagner par un professionnel de santé ou de nutrition.</p></div>`);
+      const zs = [...new Set((how.join(' ').match(/Z[1-7]/g) || []).map(z => +z[1]))].sort();
+      $('labHow').innerHTML = how.join('') + (zs.length && r.zones ? `<p class="tiny" style="grid-column:1/-1">Tes zones aujourd'hui : ${zs.map(n => { const z = r.zones[n - 1]; return `Z${n} ${z.hi == null ? '> ' + fmt(z.lo) : fmt(z.lo) + ' à ' + fmt(z.hi)} W`; }).join(' · ')}</p>` : '');
+      $('labHowCard').classList.toggle('hidden', !how.length);
       laChart('lLa', baseView, sim); fuelChart('lFu', base, sim);
     }
     const on = (id, k) => $(id).addEventListener('input', e => { S.lab[k] = +e.target.value; draw(); });
@@ -490,7 +536,12 @@
         <form id="fR" class="form"><div class="field"><label for="rn">Nom de la course</label><input id="rn" required></div><div class="field"><label for="rd">Date</label><input id="rd" type="date" required></div>
           <div class="field"><label for="rp">Priorité</label><select id="rp"><option>A</option><option selected>B</option><option>C</option></select></div><div class="field"><label for="rk">Type</label><input id="rk" placeholder="Cyclosportive, CLM, course en ligne"></div>
           <div class="field"><label for="rkm">Distance</label><input id="rkm" type="number" inputmode="decimal" min="0"><span class="unit">km</span></div><div class="field"><label for="rel">Dénivelé</label><input id="rel" type="number" inputmode="numeric" min="0"><span class="unit">m</span></div>
-          <div class="field full"><button class="btn">Ajouter la course</button></div></form></div>`;
+          <div class="field full"><button class="btn">Ajouter la course</button></div></form></div>
+      ${own ? `<div class="card"><header><h3>Mon accès, mes données</h3></header>
+        <dl class="kv"><dt>Accès</dt><dd>${p.plan === 'coached' ? 'Coaché par Robin : tests inclus' : p.credits > 0 || unlocked(p) ? 'Test débloqué' : 'Compte public : un test se débloque à l\'unité'}</dd><dt>Accord sur les données de santé</dt><dd>${p.health_consent_at ? 'donné le ' + fmtDate(p.health_consent_at) : '–'}</dd></dl>
+        ${accessCard()}
+        <div class="row"><button class="btn" id="expData">Télécharger mes données</button><button class="btn danger" id="delAcc">Supprimer mon compte</button></div>
+        <p class="tiny">Tes fichiers .fit ne sont jamais envoyés : seules les valeurs des efforts sont enregistrées. <button class="link" data-legal="confidentialite">Politique de confidentialité</button> · <button class="link" data-legal="conditions">Conditions d'utilisation</button> · <button class="link" data-legal="mentions">Mentions légales</button></p></div>` : ''}`;
     $('fP').addEventListener('submit', async ev => {
       ev.preventDefault();
       const up = { first_name: $('pf').value.trim(), last_name: $('pl').value.trim(), sex: $('ps').value || null, birth_year: +$('pb').value || null, height_cm: +$('ph').value || null, weight_kg: +$('pw').value || null, discipline: $('pd').value };
@@ -500,21 +551,60 @@
     });
     $('fR').addEventListener('submit', async ev => { ev.preventDefault(); const { error } = await S.sb.from('races').insert({ athlete_id: p.id, name: $('rn').value.trim(), race_date: $('rd').value, priority: $('rp').value, kind: $('rk').value.trim(), distance_km: +$('rkm').value || null, elevation_m: +$('rel').value || null }); if (error) return err(error); await loadSubjectData(); route(); });
     v.querySelectorAll('[data-rd]').forEach(b => b.addEventListener('click', async () => { const { error } = await S.sb.from('races').delete().eq('id', b.dataset.rd); if (error) return err(error); await loadSubjectData(); route(); }));
+    if (!own) return;
+    bindAccess();
+    $('expData').addEventListener('click', () => {
+      const out = { export_du: new Date().toISOString(), profil: S.me, tests: S.tests, courses: S.races };
+      const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(out, null, 2)], { type: 'application/json' })); a.download = `metacyclist-mes-donnees-${today()}.json`; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 2000); toast('Données téléchargées');
+    });
+    $('delAcc').addEventListener('click', () => {
+      $('sheetBody').innerHTML = `<div class="row between"><h2>Supprimer mon compte</h2><button class="btn sm ghost" id="shClose">Annuler</button></div>
+        <p>Ton profil, tous tes tests, tes courses et ton plan seront effacés définitivement. C'est immédiat et ça ne peut pas être annulé.</p>
+        <p class="small muted">Pense à télécharger tes données ou ton rapport PDF avant.</p>
+        <div class="field"><label for="delTxt">Pour confirmer, écris SUPPRIMER</label><input id="delTxt" autocomplete="off"></div>
+        <div class="row"><button class="btn danger" id="delGo" disabled>Supprimer définitivement</button></div>`;
+      const sh = $('sheet'); sh.showModal();
+      $('shClose').addEventListener('click', () => sh.close());
+      $('delTxt').addEventListener('input', () => { $('delGo').disabled = $('delTxt').value.trim().toUpperCase() !== 'SUPPRIMER'; });
+      $('delGo').addEventListener('click', async () => {
+        $('delGo').disabled = true;
+        const { error } = await S.sb.rpc('delete_my_account');
+        if (error) { $('delGo').disabled = false; return err(error); }
+        sh.close(); window.MC.ls.del('mc-known');
+        try { await S.sb.auth.signOut({ scope: 'local' }); } catch (e) { }
+        toast('Compte supprimé. Toutes tes données ont été effacées.');
+      });
+    });
   };
 
   // ---------- démarrage ----------
   function start() {
     if (!window.supabase) { app.innerHTML = '<div class="empty" style="padding-top:30vh"><p>Impossible de charger l\'application. Vérifie ta connexion et recharge la page.</p></div>'; return; }
-    S.sb = window.supabase.createClient(window.MC_CONFIG.supabaseUrl, window.MC_CONFIG.supabaseKey);
+    const ls = window.MC.ls;
+    // Lien d'invitation du coach (?coach=CODE) : le code est gardé le temps de l'inscription, puis retiré de l'adresse.
+    const q = new URLSearchParams(location.search), code = q.get('coach');
+    if (code) { ls.set('mc-invite', code.trim()); history.replaceState(null, '', location.pathname + location.hash); }
+    // Retour d'un lien reçu par e-mail : erreur (lien expiré) ou première confirmation.
+    const hp = new URLSearchParams((location.hash || '').slice(1));
+    if (hp.get('error') || hp.get('error_code')) { S.linkError = hp.get('error_code') || hp.get('error'); history.replaceState(null, '', location.pathname); }
+    if (hp.get('type') === 'signup') S.welcome = true;
+    S.sb = window.supabase.createClient(CFG.supabaseUrl, CFG.supabaseKey);
     S.sb.auth.onAuthStateChange((event, session) => {
       const was = S.session && S.session.user.id;
       S.session = session;
-      if (event === 'PASSWORD_RECOVERY') { S.recovery = true; renderAuth(); return; }
+      if (event === 'PASSWORD_RECOVERY') { S.recovery = true; window.MC.renderAuth('new'); return; }
       if (S.recovery) return;
-      if (!session) { S.me = null; S.subject = null; renderAuth('in'); return; }
-      if (was !== session.user.id || !S.me) setTimeout(enter, 0);
+      if (!session) {
+        if (S.demo) return;
+        S.me = null; S.subject = null;
+        const h = (location.hash || '').slice(1);
+        if (h === 'exemple') return window.MC.startDemo();
+        if (h && !['connexion', 'inscription', 'oubli', 'confirmation', 'decouvrir'].includes(h)) history.replaceState(null, '', location.pathname);
+        window.MC.publicRoute(); return;
+      }
+      if (was !== session.user.id || !S.me || S.demo) setTimeout(enter, 0);
     });
   }
 
-  window.MC = { S, $, fmt, esc, fmtDate, today, daysTo, toast, copy, err, css, chart, opts, analyzeTest, loadSubjectData, lastTest, lastResult, fullName, route, redirectUrl, disc, nextRace, start, FAT };
+  window.MC = { S, $, fmt, esc, fmtDate, today, daysTo, toast, copy, err, css, chart, opts, analyzeTest, summary, loadSubjectData, lastTest, lastResult, fullName, route, redirectUrl, disc, nextRace, start, FAT, translate, tiles, bindTiles, shell, enter, dispatch, refreshMe, canTest, DEMO_ROUTES };
 })();

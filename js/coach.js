@@ -20,37 +20,89 @@
       const bytes = Uint8Array.from(atob(pack.data.gz), c => c.charCodeAt(0));
       const ds = new DecompressionStream('gzip'), w = ds.writable.getWriter(); w.write(bytes); w.close();
       C.library = JSON.parse(await new Response(ds.readable).text());
-      // les séances ajoutées une à une complètent ou remplacent celles du paquet
-      for (const x of data) { if (!x.data || x.data.gz || !x.data.id) continue; const i = C.library.findIndex(w => w.id === x.data.id); if (i >= 0) C.library[i] = x.data; else C.library.push(x.data); }
+      // les lignes ajoutées une à une complètent le paquet : séance entière, ou seulement les champs à corriger
+      for (const x of data) { if (!x.data || x.data.gz || !x.data.id) continue; const i = C.library.findIndex(w => w.id === x.data.id); if (i >= 0) C.library[i] = Object.assign({}, C.library[i], x.data); else C.library.push(x.data); }
     } else C.library = data.map(x => x.data);
     return C.library;
   }
   const fxChips = w => `<div class="fx">${Object.entries(w.effects || {}).filter(([, v]) => v).map(([k, v]) => `<span class="pill ${v > 0 ? (k === 'vla' ? 'gly' : 'ok') : (k === 'vla' ? 'aero' : 'bad')}">${FX[k]} ${v > 0 ? '↑'.repeat(v) : '↓'.repeat(-v)}</span>`).join('')}</div>`;
 
+  // ---------- liens d'inscription : un pour les coachés (accès inclus), un public (test à débloquer) ----------
+  function links(code) {
+    const base = window.MC.redirectUrl(), sh = $('sheet');
+    const draw = () => {
+      const coachLink = code ? `${base}?coach=${encodeURIComponent(code)}` : null;
+      $('sheetBody').innerHTML = `<div class="row between"><h2>Liens d'inscription</h2><button class="btn sm ghost" id="lClose">Fermer</button></div>
+        <div><h4>Pour tes coachés</h4><p class="small muted">Accès inclus, tests illimités, et tu vois leurs résultats. À envoyer toi-même, pas à publier : toute personne qui s'inscrit avec ce lien devient coachée.</p>
+          ${coachLink ? `<pre class="wk">${esc(coachLink)}</pre><div class="row"><button class="btn primary sm" id="lcCopy">Copier le lien coachés</button><button class="btn sm ghost" id="lcNew">Changer le code</button></div>` : '<div class="row"><button class="btn primary sm" id="lcNew">Créer le lien coachés</button></div>'}</div>
+        <div><h4>Public · Instagram, bouche à oreille</h4><p class="small muted">Arrive sur la page d'accueil avec l'exemple de rapport. Le compte est gratuit, le test se débloque avec un crédit.</p>
+          <pre class="wk">${esc(base)}</pre><div class="row"><button class="btn sm" id="lpCopy">Copier le lien public</button><button class="btn sm" id="leCopy">Copier le lien vers l'exemple</button></div></div>
+        <p class="tiny">Quelqu'un s'est inscrit avec le mauvais lien ? Bouton « Gérer » sur sa ligne : tu changes son accès en un clic.</p>`;
+      $('lClose').addEventListener('click', () => sh.close());
+      if ($('lcCopy')) $('lcCopy').addEventListener('click', () => copy(coachLink, 'Lien coachés copié'));
+      $('lpCopy').addEventListener('click', () => copy(base, 'Lien public copié'));
+      $('leCopy').addEventListener('click', () => copy(base + '#exemple', "Lien vers l'exemple copié"));
+      let armed = false;
+      $('lcNew').addEventListener('click', async ev => {
+        if (code && !armed) { armed = true; ev.target.textContent = "Confirmer : l'ancien lien ne marchera plus"; return; }
+        const fresh = Array.from(crypto.getRandomValues(new Uint8Array(9)), b => b.toString(16).padStart(2, '0')).join('');
+        const ins = await S.sb.from('invites').insert({ code: fresh, label: 'Lien coachés' }); if (ins.error) return err(ins.error);
+        if (code) { const off = await S.sb.from('invites').update({ active: false }).eq('code', code); if (off.error) return err(off.error); }
+        code = fresh; toast('Nouveau lien coachés prêt'); draw();
+      });
+    };
+    draw(); sh.showModal();
+  }
+
+  // ---------- accès d'un athlète : coaché ou public, crédits, mot de passe ----------
+  function manage(a) {
+    const sh = $('sheet');
+    const save = async patch => { const { data, error } = await S.sb.from('profiles').update(patch).eq('id', a.id).select().single(); if (error) return err(error); Object.assign(a, data); draw(); };
+    const draw = () => {
+      const open = a.unlocked_until && new Date(a.unlocked_until) > new Date();
+      $('sheetBody').innerHTML = `<div class="row between"><div><h4>Athlète</h4><h2>${esc(fullName(a))}</h2><div class="tiny">${esc(a.email)}</div></div><button class="btn sm ghost" id="mClose">Fermer</button></div>
+        <div><h4>Accès</h4><div class="seg"><button data-plan="coached" class="${a.plan === 'coached' ? 'on' : ''}">Coaché · inclus</button><button data-plan="public" class="${a.plan === 'coached' ? '' : 'on'}">Public · à crédits</button></div>
+          <p class="small muted" style="margin-top:8px">${a.plan === 'coached' ? 'Tests illimités, sans paiement.' : 'Chaque test demande un crédit. Un crédit ouvre 14 jours pour déposer et corriger les fichiers.'}</p></div>
+        ${a.plan === 'coached' ? '' : `<div><h4>Crédits de test</h4><div class="row"><button class="btn sm" id="cMinus" ${a.credits > 0 ? '' : 'disabled'}>Retirer 1</button><strong class="num" style="font-size:1.4rem;min-width:28px;text-align:center">${a.credits || 0}</strong><button class="btn sm primary" id="cPlus">Ajouter 1 crédit</button></div>
+          <p class="tiny">${open ? `Un test est ouvert jusqu'au ${fmtDate(a.unlocked_until)}. ` : ''}À ajouter à la main après un paiement reçu, tant que le paiement automatique n'est pas branché.</p></div>`}
+        <div><h4>Compte</h4><dl class="kv"><dt>Inscription</dt><dd>${fmtDate(a.created_at)}</dd><dt>Accord données de santé</dt><dd>${a.health_consent_at ? 'donné le ' + fmtDate(a.health_consent_at) : 'pas encore donné'}</dd></dl>
+          <div class="row" style="margin-top:10px"><button class="btn sm" id="mReset">Envoyer un lien pour changer de mot de passe</button></div></div>`;
+      $('mClose').addEventListener('click', () => sh.close());
+      $('sheetBody').querySelectorAll('[data-plan]').forEach(b => b.addEventListener('click', () => { if ((a.plan === 'coached') !== (b.dataset.plan === 'coached')) save({ plan: b.dataset.plan }); }));
+      if ($('cPlus')) $('cPlus').addEventListener('click', () => save({ credits: (a.credits || 0) + 1 }));
+      if ($('cMinus')) $('cMinus').addEventListener('click', () => save({ credits: Math.max(0, (a.credits || 0) - 1) }));
+      $('mReset').addEventListener('click', async () => { const { error } = await S.sb.auth.resetPasswordForEmail(a.email, { redirectTo: window.MC.redirectUrl() }); if (error) return err(error); toast(`Lien envoyé à ${a.email}`); });
+    };
+    draw(); sh.showModal();
+    sh.addEventListener('close', () => { if (location.hash === '#athletes' || !location.hash) window.MC.route(); }, { once: true });
+  }
+
   // ---------- athlètes ----------
   S.views.athletes = async v => {
     v.innerHTML = '<div class="head"><div><div class="eyebrow">Coach</div><h1>Athlètes</h1></div></div><div class="card"><p class="muted">Chargement…</p></div>';
-    const [p, t, r, pl, q] = await Promise.all([
+    const [p, t, r, pl, q, iv] = await Promise.all([
       S.sb.from('profiles').select('*').eq('role', 'athlete').order('last_name'),
       S.sb.from('tests').select('athlete_id,test_date,summary').order('test_date'),
       S.sb.from('races').select('athlete_id,name,race_date,priority').gte('race_date', today()).order('race_date'),
       S.sb.from('plans').select('athlete_id,phases,goal,peak_date,updated_at').order('updated_at'),
-      S.sb.from('planned_workouts').select('id,athlete_id,workout_date,title,status').eq('status', 'queued').order('workout_date')
+      S.sb.from('planned_workouts').select('id,athlete_id,workout_date,title,status').eq('status', 'queued').order('workout_date'),
+      S.sb.from('invites').select('code,created_at').eq('active', true).order('created_at', { ascending: false }).limit(1)
     ]);
-    for (const x of [p, t, r, pl, q]) if (x.error) throw x.error;
+    for (const x of [p, t, r, pl, q, iv]) if (x.error) throw x.error;
+    const code = iv.data && iv.data[0] ? iv.data[0].code : null;
     const last = {}, cnt = {}, race = {}, plan = {};
     t.data.forEach(x => { last[x.athlete_id] = x; cnt[x.athlete_id] = (cnt[x.athlete_id] || 0) + 1; });
     r.data.forEach(x => { if (!race[x.athlete_id]) race[x.athlete_id] = x; });
     pl.data.forEach(x => { plan[x.athlete_id] = x; });
     const soon = r.data.filter(x => daysTo(x.race_date) <= 56);
-    v.innerHTML = `<div class="head"><div><div class="eyebrow">Coach</div><h1>Athlètes</h1></div><button class="btn sm" id="invite">Copier le lien d'inscription</button></div>
+    v.innerHTML = `<div class="head"><div><div class="eyebrow">Coach</div><h1>Athlètes</h1></div><button class="btn sm primary" id="links">Liens d'inscription</button></div>
       ${q.data.length ? `<div class="card"><header><h3>File d'envoi vers Intervals.icu</h3><span class="pill warn">${q.data.length} en attente</span></header><p class="small muted">Ces séances attendent d'être posées dans le calendrier Intervals.icu. Demande à Claude « envoie la file MetaCyclist dans Intervals », ou copie-les une à une depuis l'onglet Séances de l'athlète.</p></div>` : ''}
       ${soon.length ? `<div class="card"><header><h3>Courses dans les 8 prochaines semaines</h3><span class="tiny">échauffement de course : séance « Échauffement avant course » dans l'onglet Séances</span></header><div class="tablewrap"><table><tbody>${soon.map(x => { const a = p.data.find(y => y.id === x.athlete_id); const j = daysTo(x.race_date); return `<tr><td class="num"><span class="pill ${j <= 7 ? 'bad' : j <= 21 ? 'warn' : ''}">J-${j}</span></td><td class="num">${fmtDate(x.race_date)}</td><td><strong>${esc(x.name)}</strong> <span class="pill ${x.priority === 'A' ? 'gly' : ''}">${esc(x.priority)}</span></td><td>${a ? esc(fullName(a)) : ''}</td><td class="small muted">${j <= 2 ? 'Activation la veille, échauffement le jour J' : j <= 14 ? 'Affûtage : volume réduit, intensité gardée' : j <= 28 ? 'Dernier bloc spécifique' : ''}</td></tr>`; }).join('')}</tbody></table></div></div>` : ''}
-      <div class="card"><div class="tablewrap"><table><thead><tr><th>Athlète</th><th>Dernier test</th><th class="num">VLamax</th><th class="num">VO2max</th><th class="num">SL2</th><th class="num">PMA</th><th>Prochaine course</th><th>Phase</th><th></th></tr></thead><tbody>
-      ${p.data.map(a => { const l = last[a.id], s = l && l.summary || {}, rc = race[a.id], ph = plan[a.id] ? E.currentPhase(plan[a.id], today()) : null; return `<tr class="click" data-a="${a.id}"><td><strong>${esc(fullName(a))}</strong><div class="tiny">${esc(a.email)}</div></td><td>${l ? fmtDate(l.test_date) + ` <span class="tiny">(${cnt[a.id]})</span>` : '<span class="muted">aucun</span>'}</td><td class="num">${s.vlamax != null ? fmt(s.vlamax, 2) : '–'}</td><td class="num">${fmt(s.vo2max)}</td><td class="num">${fmt(s.sl2)}</td><td class="num">${fmt(s.pma)}</td><td>${rc ? `${esc(rc.name)} <span class="tiny">J-${daysTo(rc.race_date)}</span>` : '<span class="muted">–</span>'}</td><td>${ph ? `<span class="pill aero">${esc(ph.name)}</span><div class="tiny">jusqu'au ${fmtDate(ph.end)}</div>` : '<span class="muted">–</span>'}</td><td><button class="btn sm" data-reset="${esc(a.email)}">Lien de réinitialisation</button></td></tr>`; }).join('') || '<tr><td colspan="9" class="muted">Aucun athlète inscrit. Envoie-leur le lien d\'inscription.</td></tr>'}
+      <div class="card"><div class="tablewrap"><table><thead><tr><th>Athlète</th><th>Dernier test</th><th class="num">VLamax</th><th class="num">VO2max</th><th class="num">SL2</th><th class="num">PMA</th><th>Prochaine course</th><th>Phase</th><th>Accès</th><th></th></tr></thead><tbody>
+      ${p.data.map(a => { const l = last[a.id], s = l && l.summary || {}, rc = race[a.id], ph = plan[a.id] ? E.currentPhase(plan[a.id], today()) : null; return `<tr class="click" data-a="${a.id}"><td><strong>${esc(fullName(a))}</strong><div class="tiny">${esc(a.email)}</div></td><td>${l ? fmtDate(l.test_date) + ` <span class="tiny">(${cnt[a.id]})</span>` : '<span class="muted">aucun</span>'}</td><td class="num">${s.vlamax != null ? fmt(s.vlamax, 2) : '–'}</td><td class="num">${fmt(s.vo2max)}</td><td class="num">${fmt(s.sl2)}</td><td class="num">${fmt(s.pma)}</td><td>${rc ? `${esc(rc.name)} <span class="tiny">J-${daysTo(rc.race_date)}</span>` : '<span class="muted">–</span>'}</td><td>${ph ? `<span class="pill aero">${esc(ph.name)}</span><div class="tiny">jusqu'au ${fmtDate(ph.end)}</div>` : '<span class="muted">–</span>'}</td><td>${a.plan === 'coached' ? '<span class="pill ok">Coaché</span>' : `<span class="pill">Public</span><div class="tiny">${a.credits > 0 ? a.credits + ' crédit' + (a.credits > 1 ? 's' : '') : a.unlocked_until && new Date(a.unlocked_until) > new Date() ? 'test ouvert' : 'aucun crédit'}</div>`}</td><td><button class="btn sm" data-manage="${a.id}">Gérer</button></td></tr>`; }).join('') || '<tr><td colspan="10" class="muted">Aucun athlète inscrit. Envoie le lien d\'inscription à tes coachés.</td></tr>'}
       </tbody></table></div></div>`;
-    $('invite').addEventListener('click', () => copy(window.MC.redirectUrl(), 'Lien copié'));
-    v.querySelectorAll('[data-reset]').forEach(b => b.addEventListener('click', async ev => { ev.stopPropagation(); const { error } = await S.sb.auth.resetPasswordForEmail(b.dataset.reset, { redirectTo: window.MC.redirectUrl() }); if (error) return err(error); toast(`Lien de réinitialisation envoyé à ${b.dataset.reset}`); }));
+    $('links').addEventListener('click', () => links(code));
+    v.querySelectorAll('[data-manage]').forEach(b => b.addEventListener('click', ev => { ev.stopPropagation(); manage(p.data.find(a => a.id === b.dataset.manage)); }));
     v.querySelectorAll('tr[data-a]').forEach(tr => tr.addEventListener('click', async () => { S.subject = p.data.find(a => a.id === tr.dataset.a); C.plan = null; C.draft = null; try { await window.MC.loadSubjectData(); } catch (e) { return err(e); } location.hash = '#resultats'; }));
   };
 

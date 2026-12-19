@@ -23,6 +23,7 @@
     eqO2La: 3.0,       // ml O2/kg par mmol/L de lactate (di Prampero), au volume de distribution de référence
     talacDefault: 4.5, // s  durée alactique par défaut si la courbe de puissance n'est pas disponible
     talacMin: 3, talacMax: 7,
+    cpOverMlss: 1.05,  // la puissance critique se situe un peu au-dessus du MLSS (Jones et al. 2019) : repère quand il n'y a pas de sprint exploitable
     kcalPerLO2: 4.9,   // kcal par litre d'O2
     choFloor: 0.25,    // part glucidique minimale de l'oxydation (repos / très basse intensité)
     pmaDuration: 300   // s  la PMA est la puissance 5 min du modèle CP (profil Pinot & Grappe)
@@ -151,15 +152,32 @@
     return bisect(f, 1, sl2);
   }
 
+  // VLamax qui place le seuil du modèle à une puissance donnée (inverse de solveMLSS, décroissante en VLamax).
+  // Sert de second regard sur la VLamax : celle que demandent tes efforts de 3, 6 et 12 minutes.
+  function vlamaxForThreshold(bw, vo2max, comp, targetW) {
+    const f = v => { const p = solveMLSS({ bw, vo2max, comp, vlamax: v }); return (p == null ? 0 : p) - targetW; };
+    let lo = 0.05, hi = 1.6;
+    if (f(lo) <= 0) return lo;
+    if (f(hi) >= 0) return hi;
+    for (let i = 0; i < 50; i++) { const m = (lo + hi) / 2; if (f(m) > 0) lo = m; else hi = m; }
+    return (lo + hi) / 2;
+  }
+
   // Analyse complète d'un test.
   // input : { bw, fatPct|null, sprints:[{pMean,t,peak,talac}], efforts:[{t,p,hr}], hrmax }
   function analyze(input) {
     const bw = input.bw;
     const comp = bodyComp(input.fatPct);
     const notes = [];
-    const cp = cpModel(input.efforts);
-    if (!cp) return { error: 'Il faut au moins deux efforts de durée différente (3, 6 ou 12 min).' };
-    if (cp.wprime < 0) notes.push("W' négatif : les efforts longs sont plus puissants que les courts, un effort n'était pas maximal.");
+    // Un effort court doit être plus puissant qu'un effort plus long. Sinon il n'était pas à fond : on l'écarte.
+    const mn = t => `${Math.round(t / 60)} min`;
+    let eff = (input.efforts || []).filter(e => e && e.t > 0 && e.p > 0).sort((x, y) => x.t - y.t);
+    const dropped = [];
+    eff = eff.filter((e, i) => { const l = eff.slice(i + 1).find(x => x.p >= e.p); if (l) dropped.push({ e, l }); return !l; });
+    for (const d of dropped) notes.push(`Effort de ${mn(d.e.t)} écarté (${Math.round(d.e.p)} W) : il est moins puissant que ton ${mn(d.l.t)} (${Math.round(d.l.p)} W), il n'était donc pas à fond.`);
+    const cp = cpModel(eff);
+    if (!cp) return { error: dropped.length ? `Ton effort de ${mn(dropped[0].e.t)} (${Math.round(dropped[0].e.p)} W) est moins puissant que ton ${mn(dropped[0].l.t)} (${Math.round(dropped[0].l.p)} W) : il n'était pas à fond. Il faut au moins deux efforts maximaux pour calculer ton profil.` : 'Il faut au moins deux efforts de durée différente (3, 6 ou 12 min).' };
+    if (cp.wprime < 3000) notes.push("Réserve W' très basse : tes efforts courts sont à peine plus puissants que les longs. L'effort le plus court n'était probablement pas maximal, la PMA et la VO2max sont sous-estimées.");
     if (cp.maxErrPct > 4) notes.push(`Ajustement puissance-durée imprécis (écart max ${cp.maxErrPct.toFixed(1)} %) : un des efforts est probablement mal calibré ou non maximal.`);
     const pma = powerAt(cp, C.pmaDuration);
     const vo2max = vo2maxFromPMA(pma, bw);
@@ -176,29 +194,43 @@
         if (diff > 0.08) notes.push(`Les deux sprints diffèrent de ${(diff * 100).toFixed(0)} % : récupération insuffisante ou premier sprint sous-maximal.`);
       } else notes.push('Un seul sprint analysé : le protocole en prévoit deux.');
       sprintRes = vlamaxFromSprint(sprint, vo2max, bw, comp);
-      a.vlamax = sprintRes.vlamax;
-      if (sprintRes.clipped) notes.push('Sprint trop faible pour le modèle : VLamax non estimable, vérifier le fichier.');
-    } else {
-      notes.push('Pas de sprint : VLamax non estimée, seuils calculés avec une VLamax de 0,5 mmol/L/s.');
-      a.vlamax = 0.5;
     }
     if (!comp.measured) notes.push('Composition corporelle non mesurée : volume de distribution de référence (15 % de masse grasse).');
+
+    // Deux regards sur la VLamax : le sprint (bilan énergétique) et le profil puissance-durée (seuil = CP / 1,05).
+    const vlaSprint = sprintRes && !sprintRes.clipped ? sprintRes.vlamax : null;
+    const vlaProfile = vlamaxForThreshold(bw, vo2max, comp, cp.cp / C.cpOverMlss);
+    const pmlssSprint = vlaSprint != null ? solveMLSS({ bw, vo2max, comp, vlamax: vlaSprint }) : null;
+
+    // Triangulation : puissance critique mesurée contre seuil du modèle (avec la VLamax du sprint)
+    const ratio = pmlssSprint ? cp.cp / pmlssSprint : null;
+    let agreement = null, source = 'sprint';
+    if (ratio != null) {
+      if (ratio >= 0.97 && ratio <= 1.10) agreement = 'bon';
+      else if (ratio >= 0.92 && ratio <= 1.16) agreement = 'moyen';
+      else agreement = 'faible';
+    }
+    if (pmlssSprint == null) {
+      // pas de sprint exploitable : la VLamax est celle que demandent les efforts longs
+      a.vlamax = vlaProfile; source = 'profil';
+      notes.push(sprints.length ? 'Sprint trop faible pour estimer la VLamax (pas à fond, ou mal enregistré) : elle est déduite de tes efforts de 3, 6 et 12 minutes. Refais les sprints au prochain test.' : 'Pas de sprint : la VLamax est déduite de tes efforts de 3, 6 et 12 minutes. Elle est moins précise qu\'avec les sprints.');
+    } else if (pmlssSprint > cp.cp) {
+      // Le seuil lactique ne dépasse pas la puissance critique. Plus le sprint contredit les efforts longs,
+      // plus on revient vers le repère CP / 1,05 (continu : aucun saut de résultat d'un test à l'autre).
+      const w = Math.min(1, (1 - ratio) / 0.08);
+      const target = cp.cp / (1 + (C.cpOverMlss - 1) * w);
+      a.vlamax = vlamaxForThreshold(bw, vo2max, comp, target); source = w >= 1 ? 'profil' : 'plafond';
+      if (ratio < 0.97) notes.push(`Avec la VLamax de ton sprint (${vlaSprint.toFixed(2)}), le modèle plaçait ton seuil à ${pmlssSprint.toFixed(0)} W, au-dessus de ta puissance critique (${cp.cp.toFixed(0)} W). Ce n'est pas cohérent : le seuil est ramené à ${target.toFixed(0)} W et la VLamax à ${a.vlamax.toFixed(2)}. Ton sprint n'était sans doute pas à fond.`);
+    } else {
+      a.vlamax = vlaSprint;
+      if (agreement !== 'bon') notes.push(`CP (${cp.cp.toFixed(0)} W) et SL2 modèle (${pmlssSprint.toFixed(0)} W) s'écartent de ${((ratio - 1) * 100).toFixed(0)} % : résultat à confirmer par un nouveau test.`);
+    }
 
     const pmlss = solveMLSS(a);
     const lt1Res = pmlss ? solveLT1(a, pmlss) : null;
     const lt1 = lt1Res ? lt1Res.P : null;
     const ssMLSS = pmlss ? steadyState(pmlss * 0.97, a) : null; // 97 % de SL2 : la courbe diverge par construction à SL2
     const ssLT1 = lt1 ? steadyState(lt1, a) : null;
-
-    // Triangulation CP vs SL2
-    const ratio = pmlss ? cp.cp / pmlss : null;
-    let agreement = null;
-    if (ratio != null) {
-      if (ratio >= 0.97 && ratio <= 1.10) agreement = 'bon';
-      else if (ratio >= 0.92 && ratio <= 1.16) agreement = 'moyen';
-      else agreement = 'faible';
-      if (agreement !== 'bon') notes.push(`CP (${cp.cp.toFixed(0)} W) et SL2 modèle (${pmlss.toFixed(0)} W) s'écartent de ${((ratio - 1) * 100).toFixed(0)} % : résultat à confirmer par un nouveau test.`);
-    }
 
     // SV2 ≈ CP (point de compensation respiratoire) ; SV1 ≈ SL1
     const sv2 = cp.cp;
@@ -232,7 +264,8 @@
     const zones = pmlss && lt1 ? zonesFrom(lt1, pmlss, pma, peak) : null;
 
     return {
-      bw, comp, cp, pma, vo2max, sprint, sprintRes, vlamax: a.vlamax, vlamaxEstimated: !!sprintRes,
+      bw, comp, cp, pma, vo2max, sprint, sprintRes, vlamax: a.vlamax, vlamaxEstimated: true,
+      vlamaxSource: source, vlamaxSprint: vlaSprint, vlamaxProfile: vlaProfile, pmlssSprint,
       pmlss, lt1, sv1, sv2, ratioCpMlss: ratio, agreement,
       pctMlss: pmlss ? (pmlss * C.ks4 / bw + C.vo2rest) / vo2max : null,
       laLT1: lt1Res ? lt1Res.la : null, laBase: lt1Res ? lt1Res.base : null,
@@ -252,7 +285,7 @@
       { n: 4, name: 'Seuil', lo: lt1 + 0.6 * (lt2 - lt1), hi: 1.03 * lt2, desc: 'Autour de SL2 (MLSS), 8 à 30 min par bloc' },
       { n: 5, name: 'PMA · VO2max', lo: 1.03 * lt2, hi: pma * 1.2, desc: 'Continu 3 à 6 min jusqu\'à la PMA ; intermittent court (30/30, 40/20) jusqu\'à 120 % de PMA' },
       { n: 6, name: 'Anaérobie lactique', lo: pma * 1.2, hi: split, desc: 'Efforts de 30 s à 1 min 30, récupération longue' },
-      { n: 7, name: 'Sprint', lo: split, hi: peak || null, desc: 'Sprints maximaux de 8 à 30 s, récupération complète' }
+      { n: 7, name: 'Sprint', lo: split, hi: peak && peak > split * 1.05 ? peak : null, desc: 'Sprints maximaux de 8 à 30 s, récupération complète' }
     ];
     return z;
   }
@@ -318,7 +351,7 @@
 
   function clamp(x, lo, hi) { return Math.min(hi, Math.max(lo, x)); }
 
-  const Model = { C, bodyComp, cpModel, powerAt, vo2maxFromPMA, pmaFromVO2max, vlamaxFromSprint, steadyState, solveMLSS, solveLT1, powerAtLactate, analyze, zonesFrom, profileFrom, wbal, load, DISCIPLINES };
+  const Model = { C, bodyComp, cpModel, powerAt, vo2maxFromPMA, pmaFromVO2max, vlamaxFromSprint, vlamaxForThreshold, steadyState, solveMLSS, solveLT1, powerAtLactate, analyze, zonesFrom, profileFrom, wbal, load, DISCIPLINES };
   if (typeof module !== 'undefined' && module.exports) module.exports = Model;
   root.Model = Model;
 })(typeof window !== 'undefined' ? window : globalThis);
