@@ -142,6 +142,15 @@
     return { P: bisect(f, 1, pmlss), la: target, base: base ? base.la : null };
   }
 
+
+  // Puissance où la lactatémie stable atteint une valeur cible (mmol/L), sous SL2
+  function powerAtLactate(a, target) {
+    const sl2 = solveMLSS(a); if (!sl2) return null;
+    const f = P => { const s = steadyState(P, a); return s ? s.la - target : 1; };
+    if (f(1) > 0) return null;
+    return bisect(f, 1, sl2);
+  }
+
   // Analyse complète d'un test.
   // input : { bw, fatPct|null, sprints:[{pMean,t,peak,talac}], efforts:[{t,p,hr}], hrmax }
   function analyze(input) {
@@ -309,7 +318,7 @@
 
   function clamp(x, lo, hi) { return Math.min(hi, Math.max(lo, x)); }
 
-  const Model = { C, bodyComp, cpModel, powerAt, vo2maxFromPMA, pmaFromVO2max, vlamaxFromSprint, steadyState, solveMLSS, solveLT1, analyze, zonesFrom, profileFrom, wbal, load, DISCIPLINES };
+  const Model = { C, bodyComp, cpModel, powerAt, vo2maxFromPMA, pmaFromVO2max, vlamaxFromSprint, steadyState, solveMLSS, solveLT1, powerAtLactate, analyze, zonesFrom, profileFrom, wbal, load, DISCIPLINES };
   if (typeof module !== 'undefined' && module.exports) module.exports = Model;
   root.Model = Model;
 })(typeof window !== 'undefined' ? window : globalThis);

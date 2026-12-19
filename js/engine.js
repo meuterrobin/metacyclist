@@ -4,11 +4,13 @@
   'use strict';
   const M = root.Model || (typeof require !== 'undefined' ? require('./model.js') : null);
 
+  function laP(r, x, fallback) { const p = M.powerAtLactate({ bw: r.bw, vo2max: r.vo2max, vlamax: r.vlamax, comp: r.comp }, x); return p || fallback; }
   function anchors(r) {
     return {
       sl1: r.lt1, sl2: r.pmlss, pma: r.pma, cp: r.cp.cp, wprime: r.cp.wprime, p1: r.p1min,
       sprint: r.sprint && r.sprint.peak ? r.sprint.peak : r.pma * 2.4,
-      fatmax: r.fatmax ? r.fatmax.P : r.lt1 * 0.8
+      fatmax: r.fatmax ? r.fatmax.P : r.lt1 * 0.8,
+      la2: laP(r, 2, r.lt1), la3: laP(r, 3, r.lt1 + 0.5 * (r.pmlss - r.lt1)), la4: laP(r, 4, r.lt1 + 0.75 * (r.pmlss - r.lt1))
     };
   }
 

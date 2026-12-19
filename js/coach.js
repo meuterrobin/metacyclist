@@ -74,7 +74,7 @@
     const a = E.anchors(r), w = lib.find(x => x.id === C.sel.lib); if (C.sel.level >= w.levels.length) C.sel.level = 0;
     const lv = w.levels[C.sel.level], as = E.assess(lv, r), text = E.toIntervals(w, lv, a);
     const pw = await S.sb.from('planned_workouts').select('*').eq('athlete_id', S.subject.id).order('workout_date', { ascending: false }).limit(40); if (pw.error) throw pw.error;
-    v.innerHTML = `<div class="head"><div><div class="eyebrow">Coach · invisible pour l'athlète</div><h1>Séances de ${esc(S.subject.first_name || fullName(S.subject))}</h1></div><span class="tiny">Ancres : SL1 ${fmt(a.sl1)} · SL2 ${fmt(a.sl2)} · PMA ${fmt(a.pma)} · CP ${fmt(a.cp)} W · W' ${fmt(a.wprime / 1000, 1)} kJ</span></div>
+    v.innerHTML = `<div class="head"><div><div class="eyebrow">Coach · invisible pour l'athlète</div><h1>Séances de ${esc(S.subject.first_name || fullName(S.subject))}</h1></div><span class="tiny">Ancres : SL1 ${fmt(a.sl1)} · SL2 ${fmt(a.sl2)} · PMA ${fmt(a.pma)} · CP ${fmt(a.cp)} W · W' ${fmt(a.wprime / 1000, 1)} kJ<br>Lactate stable : 2 mmol/L à ${fmt(a.la2)} W · 3 mmol/L à ${fmt(a.la3)} W · 4 mmol/L à ${fmt(a.la4)} W</span></div>
       <div class="grid" style="grid-template-columns:minmax(260px,330px) 1fr">
         <div class="card"><div class="field"><label for="wSel">Séance</label><select id="wSel">${[...new Set(lib.map(x => x.family))].map(f => `<optgroup label="${esc(f)}">${lib.filter(x => x.family === f).map(x => `<option value="${x.id}" ${x.id === w.id ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</optgroup>`).join('')}</select></div>
           ${fxChips(w)}<p class="small">${esc(w.why)}</p><p class="small muted">${esc(w.cues || '')}</p>
