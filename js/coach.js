@@ -20,6 +20,8 @@
       const bytes = Uint8Array.from(atob(pack.data.gz), c => c.charCodeAt(0));
       const ds = new DecompressionStream('gzip'), w = ds.writable.getWriter(); w.write(bytes); w.close();
       C.library = JSON.parse(await new Response(ds.readable).text());
+      // les séances ajoutées une à une complètent ou remplacent celles du paquet
+      for (const x of data) { if (!x.data || x.data.gz || !x.data.id) continue; const i = C.library.findIndex(w => w.id === x.data.id); if (i >= 0) C.library[i] = x.data; else C.library.push(x.data); }
     } else C.library = data.map(x => x.data);
     return C.library;
   }
@@ -40,8 +42,10 @@
     t.data.forEach(x => { last[x.athlete_id] = x; cnt[x.athlete_id] = (cnt[x.athlete_id] || 0) + 1; });
     r.data.forEach(x => { if (!race[x.athlete_id]) race[x.athlete_id] = x; });
     pl.data.forEach(x => { plan[x.athlete_id] = x; });
+    const soon = r.data.filter(x => daysTo(x.race_date) <= 56);
     v.innerHTML = `<div class="head"><div><div class="eyebrow">Coach</div><h1>Athlètes</h1></div><button class="btn sm" id="invite">Copier le lien d'inscription</button></div>
       ${q.data.length ? `<div class="card"><header><h3>File d'envoi vers Intervals.icu</h3><span class="pill warn">${q.data.length} en attente</span></header><p class="small muted">Ces séances attendent d'être posées dans le calendrier Intervals.icu. Demande à Claude « envoie la file MetaCyclist dans Intervals », ou copie-les une à une depuis l'onglet Séances de l'athlète.</p></div>` : ''}
+      ${soon.length ? `<div class="card"><header><h3>Courses dans les 8 prochaines semaines</h3><span class="tiny">échauffement de course : séance « Échauffement avant course » dans l'onglet Séances</span></header><div class="tablewrap"><table><tbody>${soon.map(x => { const a = p.data.find(y => y.id === x.athlete_id); const j = daysTo(x.race_date); return `<tr><td class="num"><span class="pill ${j <= 7 ? 'bad' : j <= 21 ? 'warn' : ''}">J-${j}</span></td><td class="num">${fmtDate(x.race_date)}</td><td><strong>${esc(x.name)}</strong> <span class="pill ${x.priority === 'A' ? 'gly' : ''}">${esc(x.priority)}</span></td><td>${a ? esc(fullName(a)) : ''}</td><td class="small muted">${j <= 2 ? 'Activation la veille, échauffement le jour J' : j <= 14 ? 'Affûtage : volume réduit, intensité gardée' : j <= 28 ? 'Dernier bloc spécifique' : ''}</td></tr>`; }).join('')}</tbody></table></div></div>` : ''}
       <div class="card"><div class="tablewrap"><table><thead><tr><th>Athlète</th><th>Dernier test</th><th class="num">VLamax</th><th class="num">VO2max</th><th class="num">SL2</th><th class="num">PMA</th><th>Prochaine course</th><th>Phase</th><th></th></tr></thead><tbody>
       ${p.data.map(a => { const l = last[a.id], s = l && l.summary || {}, rc = race[a.id], ph = plan[a.id] ? E.currentPhase(plan[a.id], today()) : null; return `<tr class="click" data-a="${a.id}"><td><strong>${esc(fullName(a))}</strong><div class="tiny">${esc(a.email)}</div></td><td>${l ? fmtDate(l.test_date) + ` <span class="tiny">(${cnt[a.id]})</span>` : '<span class="muted">aucun</span>'}</td><td class="num">${s.vlamax != null ? fmt(s.vlamax, 2) : '–'}</td><td class="num">${fmt(s.vo2max)}</td><td class="num">${fmt(s.sl2)}</td><td class="num">${fmt(s.pma)}</td><td>${rc ? `${esc(rc.name)} <span class="tiny">J-${daysTo(rc.race_date)}</span>` : '<span class="muted">–</span>'}</td><td>${ph ? `<span class="pill aero">${esc(ph.name)}</span><div class="tiny">jusqu'au ${fmtDate(ph.end)}</div>` : '<span class="muted">–</span>'}</td><td><button class="btn sm" data-reset="${esc(a.email)}">Lien de réinitialisation</button></td></tr>`; }).join('') || '<tr><td colspan="9" class="muted">Aucun athlète inscrit. Envoie-leur le lien d\'inscription.</td></tr>'}
       </tbody></table></div></div>`;

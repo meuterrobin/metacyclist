@@ -251,6 +251,12 @@
           <li><div><span class="t">6 minutes à fond</span><span class="dur">6 min</span><div class="small muted">Même route, même départ. Régulier, sans sprint final.</div></div></li>
           <li><div><span class="t">Retour au calme</span><span class="dur">10 min</span></div></li></ol></div>
       </div>
+      <div class="card"><h3>Et sur home trainer ?</h3><ul class="notes">
+        <li>Tu peux faire le test sur home trainer, avec le même protocole. Indique-le au moment de déposer tes fichiers.</li>
+        <li>La puissance tenue à l'intérieur est souvent un peu plus basse que dehors (chaleur, position figée). Tes zones seront donc justes pour le home trainer, et un peu basses pour la route.</li>
+        <li>L'idéal est un test dans chaque condition, mais deux tests rapprochés, c'est lourd. Choisis celle où tu t'entraînes le plus, et garde-la d'un test à l'autre.</li>
+        <li>Si ton test a été fait sur route et que tu fais une séance sur home trainer, vise le bas de la zone plutôt que le haut. Mets un ventilateur et bois davantage.</li>
+      </ul></div>
       <div class="card"><h3>Composition corporelle (facultatif)</h3><p class="muted small">Si tu as une mesure de ta masse grasse (DEXA, impédancemétrie professionnelle, plis cutanés), entre-la avec ton test : l'estimation de la VLamax sera plus juste. Garde toujours la même méthode d'un test à l'autre. Sans mesure, l'outil utilise une valeur de référence et le signale.</p><div class="row"><a class="btn primary" href="#test">J'ai roulé, je dépose mes fichiers</a></div></div>`;
   };
 
@@ -263,6 +269,7 @@
         <div class="field"><label for="tWeight">Poids du matin</label><input id="tWeight" type="number" inputmode="decimal" min="35" max="160" step="0.1" value="${S.me.weight_kg || ''}"><span class="unit">kg</span></div>
         <div class="field"><label for="tFatM">Composition corporelle</label><select id="tFatM">${Object.entries(FAT).map(([k, l]) => `<option value="${k}">${l}</option>`).join('')}</select></div>
         <div class="field"><label for="tFat">Masse grasse</label><input id="tFat" type="number" inputmode="decimal" min="3" max="50" step="0.1" disabled><span class="unit">%</span></div>
+        <div class="field"><label for="tLoc">Lieu du test</label><select id="tLoc"><option value="route">Sur route</option><option value="home-trainer">Sur home trainer</option></select></div>
         <div class="field full"><label for="tNotes">Notes (route, météo, sensations)</label><input id="tNotes" autocomplete="off" placeholder="Montée du Bois, 14 °C, vent faible"></div></div></div>
       <div class="card"><label class="drop" id="drop"><input id="fileIn" type="file" accept=".fit,.FIT" multiple><strong>Glisse ici tes deux fichiers .fit</strong><br><span class="small">ou touche pour les choisir. Export « fichier original » depuis Garmin Connect, Wahoo, Strava ou Intervals.icu.</span></label><div id="files" style="display:flex;flex-direction:column;gap:12px"></div></div>
       <div class="card"><header><h3>Efforts retenus</h3><span class="tiny">Remplis depuis tes fichiers. Tu peux corriger.</span></header><div class="tablewrap"><table><thead><tr><th>Effort</th><th class="num">Puissance moyenne</th><th class="num">Pic</th><th class="num">FC</th><th>Source</th></tr></thead><tbody>
@@ -320,7 +327,7 @@
     }
     if (['p3', 'p6', 'p12'].filter(k => efforts[k]).length < 2) { toast('Il faut au moins deux efforts parmi 3, 6 et 12 minutes'); return; }
     const fm = $('tFatM').value, fat = fm !== 'none' && +$('tFat').value ? +$('tFat').value : null;
-    const row = { athlete_id: S.subject.id, test_date: $('tDate').value || today(), weight_kg: weight, fat_pct: fat, fat_method: fat == null ? 'none' : fm, notes: $('tNotes').value.trim(), efforts };
+    const row = { athlete_id: S.subject.id, test_date: $('tDate').value || today(), weight_kg: weight, fat_pct: fat, fat_method: fat == null ? 'none' : fm, notes: $('tNotes').value.trim(), location: $('tLoc').value, efforts };
     const r = analyzeTest(row); if (r.error) { toast(r.error); return; }
     row.summary = summary(r);
     $('run').disabled = true;
@@ -340,7 +347,7 @@
     if (r.error) { v.innerHTML = `<div class="note bad">${esc(r.error)}</div>`; return; }
     const d = disc(), bw = r.bw, ag = r.agreement === 'bon' ? 'ok' : r.agreement === 'moyen' ? 'warn' : 'bad';
     const pos = x => Math.min(100, Math.max(0, (x - 0.2) / 0.8 * 100));
-    v.innerHTML = `<div class="head"><div><div class="eyebrow">${esc(fullName(S.subject))} · ${fmt(t.weight_kg, 1)} kg${t.fat_pct != null ? ' · ' + fmt(t.fat_pct, 1) + ' % MG' : ''}</div><h1>Profil du ${fmtDate(t.test_date)}</h1></div>
+    v.innerHTML = `<div class="head"><div><div class="eyebrow">${esc(fullName(S.subject))} · ${fmt(t.weight_kg, 1)} kg${t.fat_pct != null ? ' · ' + fmt(t.fat_pct, 1) + ' % MG' : ''} · ${t.location === 'home-trainer' ? 'test sur home trainer' : 'test sur route'}</div><h1>Profil du ${fmtDate(t.test_date)}</h1></div>
         <div class="row"><select id="selT" class="btn sm">${S.tests.slice().reverse().map(x => `<option value="${x.id}" ${x.id === t.id ? 'selected' : ''}>${fmtDate(x.test_date)}</option>`).join('')}</select><button class="btn sm primary" id="pdf">Télécharger le rapport PDF</button></div></div>
       ${tiles(r, prev)}<p class="tiny">Touche une valeur pour comprendre ce qu'elle veut dire et ce qui la fait bouger.${prev ? ' Les écarts sont calculés par rapport au test du ' + fmtDate(S.tests[i - 1].test_date) + '.' : ''}</p>
       <div class="grid">

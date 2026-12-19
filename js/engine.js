@@ -139,7 +139,7 @@
           const last = i === ph.weeks - 1;
           put(1, 'pma-court', 0, 'clé'); put(2, 'recup', 0, 'récup');
           if (!last) { put(3, 'seuil', 0, 'clé'); put(5, 'endurance', Math.max(0, longIdx - 2), 'endurance'); }
-          else { const race = toDate(opts.peak); const d = Math.round((race - toDate(ws)) / DAY); if (d >= 2) put(d - 1, 'activation', 0, 'activation'); if (d >= 4) put(3, 'recup', 0, 'récup'); }
+          else { const race = toDate(opts.peak); const d = Math.round((race - toDate(ws)) / DAY); if (d >= 2) put(d - 1, 'activation', 0, 'activation'); if (d >= 0 && d <= 6) put(d, 'echauffement-course', 0, 'jour de course'); if (d >= 4) put(3, 'recup', 0, 'récup'); }
         } else {
           const n = recovery ? 1 : hard;
           const days = [1, 3, 5];
