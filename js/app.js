@@ -115,15 +115,19 @@
     const c = $('ctx');
     c.innerHTML = S.demo ? `<div class="banner" style="max-width:1080px;margin:0 auto 16px"><span><strong>Exemple.</strong> Athlète fictif, mêmes calculs que pour un vrai test. Tout est cliquable.</span><a class="btn sm primary" href="#inscription">Faire mon test</a></div>` : isCoach() && S.subject && S.subject.id !== S.me.id ? `<div class="banner" style="max-width:1080px;margin:0 auto 16px"><span>Athlète : <strong>${esc(fullName(S.subject))}</strong> <span class="tiny">${esc(S.subject.email)}</span></span><a class="btn sm" href="#athletes">Changer d'athlète</a></div>` : '';
   }
+  let routeNo = 0;
   async function route() {
     if (!S.me || !$('view')) return;
     let v = (location.hash || '').slice(1);
     const ids = navItems().map(x => x[0]);
     if (!ids.includes(v)) v = ids[0];
+    const no = ++routeNo;
     drawNav(v); destroyCharts();
     const view = $('view'); view.innerHTML = '';
-    try { await S.views[v](view); } catch (e) { view.innerHTML = `<div class="note bad">Erreur : ${esc(e.message || e)}</div>`; console.error(e); }
-    window.scrollTo(0, 0);
+    const pane = document.createElement('div'); pane.className = 'pane'; view.appendChild(pane);
+    try { await S.views[v](pane); }
+    catch (e) { if (no !== routeNo) return; pane.innerHTML = `<div class="note bad">Erreur : ${esc(e.message || e)}</div>`; console.error(e); }
+    if (no === routeNo) window.scrollTo(0, 0);
   }
   // Un seul aiguillage : athlète ou coach connecté, exemple, ou visiteur.
   function dispatch() {
@@ -136,7 +140,9 @@
   }
   window.addEventListener('hashchange', dispatch);
 
-  async function enter() {
+  let entering = null;
+  function enter() { if (!entering) entering = enter0().finally(() => { entering = null; }); return entering; }
+  async function enter0() {
     window.MC.stopDemo();
     const uid = S.session.user.id, ls = window.MC.ls;
     let { data, error } = await S.sb.from('profiles').select('*').eq('id', uid).maybeSingle();
@@ -580,6 +586,7 @@
   // ---------- démarrage ----------
   function start() {
     if (!window.supabase) { app.innerHTML = '<div class="empty" style="padding-top:30vh"><p>Impossible de charger l\'application. Vérifie ta connexion et recharge la page.</p></div>'; return; }
+    if (!window.LEGAL || !window.MC.publicRoute) { if (!sessionStorage.getItem('mc-stale')) { sessionStorage.setItem('mc-stale', '1'); location.reload(); } return; }
     const ls = window.MC.ls;
     // Lien d'invitation du coach (?coach=CODE) : le code est gardé le temps de l'inscription, puis retiré de l'adresse.
     const q = new URLSearchParams(location.search), code = q.get('coach');

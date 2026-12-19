@@ -52,6 +52,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .side .foot .btn { align-self: stretch; }
 main { padding: 26px clamp(16px, 4vw, 40px) 60px; min-width: 0; }
 .page { max-width: 1080px; margin: 0 auto; display: flex; flex-direction: column; gap: 18px; }
+.pane { display: contents; }
 .head { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
 .head .eyebrow { font-size: 0.75rem; letter-spacing: 0.1em; text-transform: uppercase; color: var(--ink-3); font-weight: 600; }
 .lead { max-width: 65ch; color: var(--ink-2); }
