@@ -275,3 +275,7 @@ details.refs ol { margin: 8px 0 0; padding-left: 20px; display: flex; flex-direc
 .lp-foot { margin-top: clamp(40px, 7vw, 80px); padding-top: 20px; border-top: 1px solid var(--line); display: flex; justify-content: space-between; align-items: center; gap: 14px; flex-wrap: wrap; font-size: 0.82rem; } .lp-foot .link { color: var(--ink-3); } .lp-foot .row { gap: 16px; }
 .video { position: relative; aspect-ratio: 16 / 9; border-radius: 18px; overflow: hidden; border: 1px solid var(--line); } .video iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
 @media (max-width: 860px) { .hero { grid-template-columns: 1fr; } .lp-top nav a[href="#exemple"] { display: none; } }
+.lp-top nav a { white-space: nowrap; }
+@media (max-width: 520px) { .lp-top nav .btn { display: none; } .lp-top nav a[href="#connexion"] { padding: 7px 12px; border: 1px solid var(--line); border-radius: 9px; color: var(--ink); } }
+.tile .value { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 5px; }
+.tile .value small { margin-left: 0; white-space: nowrap; }
