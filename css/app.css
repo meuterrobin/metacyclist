@@ -32,7 +32,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
 :focus-visible { outline: 2px solid var(--aero); outline-offset: 2px; border-radius: 6px; }
 
 /* Structure */
-.shell { display: grid; grid-template-columns: 232px 1fr; min-height: 100%; }
+.shell { display: grid; grid-template-columns: 232px 1fr; min-height: 100vh; }
 .side { background: var(--surface); border-right: 1px solid var(--line); padding: 22px 14px; display: flex; flex-direction: column; gap: 22px; position: sticky; top: 0; height: 100vh; }
 .logo { font-family: var(--font-display); font-weight: 800; font-stretch: 125%; font-size: 1.15rem; letter-spacing: 0.02em; padding: 0 8px; display: flex; align-items: center; gap: 9px; }
 .logo i { width: 22px; height: 22px; border-radius: 50%; background: conic-gradient(var(--aero) 0 40%, var(--gly) 40% 70%, var(--la) 70% 100%); display: inline-block; flex: none; }
@@ -104,7 +104,7 @@ main { padding: 26px clamp(16px, 4vw, 40px) 60px; min-width: 0; }
 .full { grid-column: 1 / -1; }
 
 /* Connexion */
-.auth { min-height: 100%; display: grid; grid-template-columns: 1.1fr 1fr; }
+.auth { min-height: 100vh; min-height: 100dvh; display: grid; grid-template-columns: 1.1fr 1fr; }
 .auth .pitch { padding: clamp(24px, 6vw, 72px); display: flex; flex-direction: column; justify-content: center; gap: 22px; background: radial-gradient(900px 500px at 10% 0%, color-mix(in srgb, var(--aero) 16%, transparent), transparent 60%), radial-gradient(700px 500px at 90% 100%, color-mix(in srgb, var(--gly) 16%, transparent), transparent 60%), var(--surface); border-right: 1px solid var(--line); }
 .auth .pitch h1 { font-size: clamp(2rem, 4.5vw, 3.2rem); font-weight: 800; font-stretch: 118%; }
 .auth .pitch ul { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 10px; color: var(--ink-2); }
